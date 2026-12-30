@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { abreWhatsapp, get, post, telLindo } from '../api.js'
+import { abreWhatsapp, get, patch, post, telLindo } from '../api.js'
 import { Aviso, Cargando, Faltantes, Puntaje } from '../comunes.jsx'
 
 export default function Fila({ params }) {
-  const modo = params.modo === 'seguimiento' ? 'seguimiento' : 'nuevos'
+  const modo = ['seguimiento', 'respuesta'].includes(params.modo) ? params.modo : 'nuevos'
   const [datos, setDatos] = useState(null)
   const [texto, setTexto] = useState('')
   const [abierto, setAbierto] = useState(false)
@@ -40,6 +40,26 @@ export default function Fila({ params }) {
     }
   }
 
+  async function marcaContesto(p) {
+    try {
+      await patch(`/api/prospectos/${p.id}`, { estado: 'respondio' })
+      setHecho(`${p.nombre} quedó como "Respondió".`)
+      setBuscados([]); setQuien('')
+      await carga()
+    } catch (e) { setError(e.message) }
+  }
+
+  const [quien, setQuien] = useState('')
+  const [buscados, setBuscados] = useState([])
+  useEffect(() => {
+    if (modo !== 'respuesta' || quien.trim().length < 2) { setBuscados([]); return }
+    const t = setTimeout(() => {
+      get(`/api/prospectos?${new URLSearchParams({ q: quien, estado: 'contactado', limite: 6 })}`)
+        .then(r => setBuscados(r.prospectos)).catch(() => {})
+    }, 250)
+    return () => clearTimeout(t)
+  }, [quien, modo])
+
   function abre() {
     abreWhatsapp(datos.tarjetas[0].telefono, texto)
     setAbierto(true)
@@ -47,7 +67,8 @@ export default function Fila({ params }) {
 
   if (!datos) return error ? <Aviso tipo="error">{error}</Aviso> : <Cargando />
   const t = datos.tarjetas[0]
-  const enLimite = datos.enviados_hoy >= datos.limite && !ignorarLimite
+  const enLimite = modo !== 'respuesta' && datos.enviados_hoy >= datos.limite && !ignorarLimite
+  const respuesta = modo === 'respuesta'
 
   return (
     <section className="angosto">
@@ -55,8 +76,27 @@ export default function Fila({ params }) {
       <div className="pestanas" role="tablist">
         <a role="tab" aria-selected={modo === 'nuevos'} className={modo === 'nuevos' ? 'activa' : ''} href="#/fila">Primer mensaje</a>
         <a role="tab" aria-selected={modo === 'seguimiento'} className={modo === 'seguimiento' ? 'activa' : ''} href="#/fila?modo=seguimiento">Seguimiento</a>
+        <a role="tab" aria-selected={respuesta} className={respuesta ? 'activa' : ''} href="#/fila?modo=respuesta">Contestaron</a>
       </div>
-      <div className="contador">
+      {respuesta && (
+        <div className="tarjeta form">
+          <label>¿Quién te contestó? <small>Escribe su nombre o teléfono y márcalo; después te sale aquí el mensaje con tu video.</small>
+            <input type="search" value={quien} onChange={e => setQuien(e.target.value)} placeholder="Nombre del negocio o teléfono" />
+          </label>
+          {buscados.length > 0 && (
+            <ul className="lista-simple">
+              {buscados.map(p => (
+                <li key={p.id} className="en-fila">
+                  <span><strong>{p.nombre}</strong><small className="bloque">{telLindo(p.telefono)} · {p.giro}</small></span>
+                  <button className="btn sec chico" onClick={() => marcaContesto(p)}>Me contestó</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {quien.trim().length >= 2 && buscados.length === 0 && <p className="vacio">No encontré negocios contactados con ese nombre o teléfono.</p>}
+        </div>
+      )}
+      <div className={`contador ${respuesta ? 'oculto' : ''}`}>
         <span><strong>{datos.pendientes}</strong> en la fila</span>
         <span className={datos.enviados_hoy >= datos.limite ? 'rojo' : ''}>Enviados hoy: <strong>{datos.enviados_hoy}</strong> de {datos.limite}</span>
       </div>
@@ -68,7 +108,9 @@ export default function Fila({ params }) {
         <div className="tarjeta vacio-grande">
           {modo === 'nuevos'
             ? <><h2>No hay negocios en la fila</h2><p>Busca más negocios para seguir prospectando.</p><a className="btn" href="#/buscar">Buscar negocios</a></>
-            : <><h2>Nadie pendiente de seguimiento</h2><p>Aquí aparecen los negocios que no contestaron tu primer mensaje después de unos días.</p></>}
+            : respuesta
+              ? <><h2>No hay respuestas pendientes</h2><p>Cuando un negocio te conteste en WhatsApp, búscalo arriba y márcalo: aquí te sale el mensaje con tu video y tu propuesta.</p></>
+              : <><h2>Nadie pendiente de seguimiento</h2><p>Aquí aparecen los negocios que no contestaron tu primer mensaje después de unos días.</p></>}
         </div>
       )}
 
@@ -96,22 +138,31 @@ export default function Fila({ params }) {
             <Puntaje n={t.puntaje} />
           </header>
           <Faltantes lista={t.faltantes} />
+          {respuesta && (
+            <Aviso>{datos.tiene_video
+              ? 'El mensaje ya lleva el enlace de tu video.'
+              : <>Al abrir WhatsApp, <strong>adjunta tu video</strong> con el clip (📎) antes de enviar. O guarda el enlace del video en <a href="#/ajustes">Ajustes</a> y saldrá dentro del mensaje.</>}</Aviso>
+          )}
           <label className="mensaje">Mensaje <small>(puedes editarlo antes de abrir WhatsApp · plantilla: {t.plantilla || 'ninguna'})</small>
             <textarea rows={8} value={texto} onChange={e => setTexto(e.target.value)} />
           </label>
           {!abierto ? (
             <div className="botones">
               <button className="btn verde grande" onClick={abre} disabled={!texto.trim()}>Abrir en WhatsApp</button>
-              <button className="btn sec" onClick={() => marca('saltar', 'Saltaste {n}: vuelve a la fila mañana.')} disabled={ocupado}>Saltar por hoy</button>
+              {!respuesta && <button className="btn sec" onClick={() => marca('saltar', 'Saltaste {n}: vuelve a la fila mañana.')} disabled={ocupado}>Saltar por hoy</button>}
             </div>
           ) : (
             <div className="confirma">
-              <p><strong>¿Cómo te fue?</strong> Si WhatsApp dijo que el número no está en WhatsApp, márcalo para no volver a intentarlo.</p>
+              <p><strong>¿Cómo te fue?</strong> {respuesta ? 'Márcalo cuando hayas enviado el mensaje y el video.' : 'Si WhatsApp dijo que el número no está en WhatsApp, márcalo para no volver a intentarlo.'}</p>
               <div className="botones">
-                <button className="btn verde" onClick={() => marca('whatsapp_enviado', 'Listo: {n} quedó como contactado.')} disabled={ocupado}>Lo envié ✓</button>
-                <button className="btn sec" onClick={() => marca('sin_whatsapp', '{n} no tiene WhatsApp.')} disabled={ocupado}>No tiene WhatsApp</button>
+                {respuesta
+                  ? <button className="btn verde" onClick={() => marca('respuesta_enviada', 'Listo: le mandaste el video a {n}.')} disabled={ocupado}>Lo envié ✓</button>
+                  : <>
+                    <button className="btn verde" onClick={() => marca('whatsapp_enviado', 'Listo: {n} quedó como contactado.')} disabled={ocupado}>Lo envié ✓</button>
+                    <button className="btn sec" onClick={() => marca('sin_whatsapp', '{n} no tiene WhatsApp.')} disabled={ocupado}>No tiene WhatsApp</button>
+                  </>}
                 <button className="btn sec" onClick={abre}>Abrir otra vez</button>
-                <button className="btn sec" onClick={() => marca('saltar', 'Saltaste {n}.')} disabled={ocupado}>Saltar</button>
+                {!respuesta && <button className="btn sec" onClick={() => marca('saltar', 'Saltaste {n}.')} disabled={ocupado}>Saltar</button>}
               </div>
             </div>
           )}

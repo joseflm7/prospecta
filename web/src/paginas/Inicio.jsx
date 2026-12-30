@@ -40,6 +40,12 @@ export default function Inicio() {
           <span className="n">{r.por_dar_seguimiento}</span><span>por dar seguimiento</span>
           <small>No contestaron al primer mensaje</small>
         </a>
+        {r.contestaron_sin_video > 0 && (
+          <a className="kpi destacado" href="#/fila?modo=respuesta">
+            <span className="n">{r.contestaron_sin_video}</span><span>te contestaron</span>
+            <small>Mándales tu video y tu propuesta</small>
+          </a>
+        )}
         <a className="kpi" href="#/correos">
           <span className="n">{r.listos_correo}</span><span>con correo sin contactar</span>
           <small>Hoy: {r.correos_hoy} de {r.limite_correos}</small>

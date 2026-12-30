@@ -4,7 +4,7 @@ import { Aviso, Cargando, Estado, Faltantes, Puntaje } from '../comunes.jsx'
 
 const ACTIVIDAD = {
   whatsapp_enviado: 'WhatsApp enviado', correo_enviado: 'Correo enviado', correo_error: 'Error de correo',
-  estado: 'Cambio', sitio_revisado: 'Se revisó su página',
+  estado: 'Cambio', sitio_revisado: 'Se revisó su página', respuesta_enviada: 'Video y propuesta enviados',
 }
 
 function Detalle({ id, alCambiar, alCerrar }) {
@@ -57,7 +57,12 @@ function Detalle({ id, alCambiar, alCerrar }) {
             <dt>Fuente</dt><dd>{p.fuente === 'google' ? 'Google' : 'OpenStreetMap'}</dd>
           </dl>
           {p.telefono && p.estado !== 'no_contactar' && (
-            <button className="btn verde" onClick={() => abreWhatsapp(p.telefono, p.mensaje)}>Escribir por WhatsApp</button>
+            <>
+              <button className="btn verde" onClick={() => abreWhatsapp(p.telefono, p.mensaje)}>
+                {p.canal_mensaje === 'respuesta' ? 'Mandar video y propuesta' : 'Escribir por WhatsApp'}
+              </button>
+              {p.canal_mensaje === 'respuesta' && !p.tiene_video && <small className="tenue">Adjunta tu video en WhatsApp antes de enviar.</small>}
+            </>
           )}
           <label>Estado
             <select value={p.estado} onChange={e => guarda({ estado: e.target.value }, 'Estado actualizado.')}>

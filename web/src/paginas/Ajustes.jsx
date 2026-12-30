@@ -72,9 +72,13 @@ export default function Ajustes() {
           <label><span>Tu teléfono <span className="opcional">(para correos)</span></span><input value={f.mi_telefono} onChange={e => cambia('mi_telefono', e.target.value)} /></label>
           <label>Tu página o portafolio<input value={f.mi_sitio} onChange={e => cambia('mi_sitio', e.target.value)} placeholder="https://…" /></label>
         </div>
+        <label><span>Enlace de tu video <span className="opcional">(opcional)</span></span>
+          <input value={f.mi_video} onChange={e => cambia('mi_video', e.target.value)} placeholder="https://youtu.be/…" />
+          <small>Sube tu video a YouTube como "No listado" y pega aquí el enlace: saldrá en el mensaje para los que te contestan y en tus correos. Si lo dejas vacío, adjuntas el video a mano en WhatsApp.</small>
+        </label>
         <label>Ciudad donde buscas normalmente<input value={f.ciudad} onChange={e => cambia('ciudad', e.target.value)} /></label>
         <Aviso tipo="ok">{msj.datos}</Aviso><Aviso tipo="error">{msj.datos_error}</Aviso>
-        <div><button className="btn" onClick={() => guarda(['mi_nombre', 'mi_negocio', 'mi_telefono', 'mi_sitio', 'ciudad'], 'datos')}>Guardar</button></div>
+        <div><button className="btn" onClick={() => guarda(['mi_nombre', 'mi_negocio', 'mi_telefono', 'mi_sitio', 'mi_video', 'ciudad'], 'datos')}>Guardar</button></div>
       </div>
 
       <div className="tarjeta form">

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { del, get, post, put } from '../api.js'
 import { Aviso, Cargando } from '../comunes.jsx'
 
-const CANALES = { whatsapp: 'WhatsApp · primer mensaje', seguimiento: 'WhatsApp · seguimiento', correo: 'Correo' }
+const CANALES = { whatsapp: 'WhatsApp · primer mensaje', seguimiento: 'WhatsApp · seguimiento', respuesta: 'WhatsApp · cuando contestan', correo: 'Correo' }
 const VACIA = { canal: 'whatsapp', nombre: '', asunto: '', cuerpo: '', activa: true }
 
 function Editor({ inicial, variables, alGuardar, alCancelar }) {
