@@ -8,7 +8,7 @@ on:
       version:
         description: "Número de versión (por ejemplo v1.0.0)"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
   push:
     tags: ["v*"]
 
@@ -41,7 +41,7 @@ jobs:
 
       - name: Armar el ejecutable
         run: >
-          pyinstaller escritorio.py --onefile --console --noconfirm --name Prospecta
+          pyinstaller escritorio.py --onefile --console --noconfirm --name Prospecta --icon assets/prospecta.ico
           --add-data "web/dist;web/dist"
           --collect-submodules uvicorn --collect-submodules app
 
