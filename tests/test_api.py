@@ -203,7 +203,8 @@ def test_borrar_busqueda_conserva_los_contactados(api, falso_google):
 # ------------------------------------------------------------------ plantillas
 def test_plantillas(api):
     pls = api.get("/api/plantillas").json()
-    assert {p["canal"] for p in pls} == {"whatsapp", "seguimiento", "correo"}
+    assert {p["canal"] for p in pls} == {"whatsapp", "seguimiento", "correo", "respuesta"}
+    assert all("video" in p["cuerpo"] for p in pls if p["canal"] == "whatsapp")
     nueva = api.post("/api/plantillas", json={"canal": "whatsapp", "nombre": "Mía",
                                               "cuerpo": "Hola {nombre}, soy {mi_nombre}."}).json()
     v = api.post("/api/plantillas/vista", json={"cuerpo": nueva["cuerpo"]}).json()
@@ -300,3 +301,33 @@ def test_exportar_excel(api, falso_google):
     h = load_workbook(io.BytesIO(r.content)).active
     assert h["A1"].value == "Negocio" and h.max_row == 4
     assert h["F2"].value == "287 100 0001"
+
+
+# ------------------------------------------------------------------ cuando contestan (v1.1)
+def test_fila_de_los_que_contestaron(api, falso_google):
+    configura(api, mi_video="https://youtu.be/abc123")
+    api.post("/api/buscar", json={"giro": "restaurantes", "ciudad": "Tuxtepec", "fuente": "google"})
+    t = api.get("/api/fila").json()["tarjetas"][0]
+    api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "whatsapp_enviado"})
+    assert api.get("/api/fila", params={"modo": "respuesta"}).json()["pendientes"] == 0
+    api.patch(f"/api/prospectos/{t['id']}", json={"estado": "respondio"})
+    r = api.get("/api/fila", params={"modo": "respuesta"}).json()
+    assert r["pendientes"] == 1 and r["tiene_video"]
+    msj = r["tarjetas"][0]["mensaje"]
+    assert "https://youtu.be/abc123" in msj and "Negocio 1" in msj
+    assert api.get(f"/api/prospectos/{t['id']}").json()["canal_mensaje"] == "respuesta"
+    assert api.get("/api/resumen").json()["contestaron_sin_video"] == 1
+    api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "respuesta_enviada"})
+    assert api.get("/api/fila", params={"modo": "respuesta"}).json()["pendientes"] == 0
+    assert api.get("/api/prospectos/" + t["id"]).json()["estado"] == "respondio"
+
+
+def test_enlace_de_video_valido_y_frase_en_correo(api):
+    assert api.put("/api/ajustes", json={"mi_video": "mi video"}).status_code == 422
+    api.put("/api/ajustes", json={"mi_video": "https://drive.google.com/x"})
+    correo = next(p for p in api.get("/api/plantillas").json() if p["canal"] == "correo")
+    v = api.post("/api/plantillas/vista", json={"cuerpo": correo["cuerpo"]}).json()["texto"]
+    assert "video de 1 minuto donde le explico cómo funciona: https://drive.google.com/x" in v
+    api.put("/api/ajustes", json={"mi_video": ""})
+    v = api.post("/api/plantillas/vista", json={"cuerpo": correo["cuerpo"]}).json()["texto"]
+    assert "video" not in v and "\n\n\n" not in v
