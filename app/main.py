@@ -23,7 +23,7 @@ from .fuentes import GIROS, ErrorFuente, google, osm
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("prospecta")
 WEB = Path(__file__).resolve().parent.parent / "web" / "dist"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 @contextlib.asynccontextmanager
@@ -85,6 +85,7 @@ class Ajustes(BaseModel):
     mi_negocio: str | None = Field(None, max_length=80)
     mi_telefono: str | None = Field(None, max_length=30)
     mi_sitio: str | None = Field(None, max_length=200)
+    mi_video: str | None = Field(None, max_length=300)
     ciudad: str | None = Field(None, max_length=120)
     limite_whatsapp: int | None = Field(None, ge=1, le=200)
     limite_correos: int | None = Field(None, ge=1, le=300)
@@ -103,6 +104,8 @@ def ver_ajustes():
 
 @app.put("/api/ajustes")
 def guarda_ajustes(datos: Ajustes):
+    if datos.mi_video and not re.match(r"^https?://\S+$", datos.mi_video.strip()):
+        raise HTTPException(422, "El enlace del video debe empezar con https:// (por ejemplo, de YouTube o Google Drive).")
     with bd().tx() as c:
         for k, v in datos.model_dump(exclude_none=True).items():
             if k in PREDETERMINADOS:
@@ -228,7 +231,7 @@ def cambia(pid: str, d: Cambio):
 
 
 class Accion(BaseModel):
-    accion: Literal["whatsapp_enviado", "sin_whatsapp", "saltar", "no_contactar"]
+    accion: Literal["whatsapp_enviado", "sin_whatsapp", "saltar", "no_contactar", "respuesta_enviada"]
 
 
 @app.post("/api/prospectos/{pid}/accion")
@@ -241,14 +244,14 @@ def accion(pid: str, a: Accion):
 
 
 @app.get("/api/fila")
-def fila(modo: Literal["nuevos", "seguimiento"] = "nuevos", busqueda: str = "", puntaje_min: int = 0):
+def fila(modo: Literal["nuevos", "seguimiento", "respuesta"] = "nuevos", busqueda: str = "", puntaje_min: int = 0):
     with bd().tx(escritura=False) as c:
         return P.fila(c, modo, busqueda, puntaje_min, cuantos=1)
 
 
 # ------------------------------------------------------------------ plantillas
 class Plantilla(BaseModel):
-    canal: Literal["whatsapp", "correo", "seguimiento"]
+    canal: Literal["whatsapp", "correo", "seguimiento", "respuesta"]
     nombre: str = Field(min_length=1, max_length=60)
     asunto: str = Field("", max_length=160)
     cuerpo: str = Field(min_length=10, max_length=4000)

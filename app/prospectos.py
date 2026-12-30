@@ -92,6 +92,12 @@ def fila(c: Con, modo: str = "nuevos", busqueda_id: str = "", puntaje_min: int =
         cond += ["estado = 'contactado'", "intentos < 2", "ultimo_contacto <= ?"]
         params.append(_limite_seguimiento(aj))
         canal = "seguimiento"
+    elif modo == "respuesta":       # contestaron y falta mandarles el video y la propuesta
+        cond = ["telefono <> ''", "estado IN ('respondio', 'interesado')",
+                "NOT EXISTS (SELECT 1 FROM actividad a WHERE a.prospecto_id = prospectos.id "
+                "AND a.tipo = 'respuesta_enviada')"]
+        params = []
+        canal = "respuesta"
     else:
         cond.append("estado = 'nuevo'")
         canal = "whatsapp"
@@ -100,7 +106,8 @@ def fila(c: Con, modo: str = "nuevos", busqueda_id: str = "", puntaje_min: int =
         params.append(busqueda_id)
     donde = " AND ".join(cond)
     bloq = bloqueados(c)
-    filas = c.todos(f"SELECT * FROM prospectos WHERE {donde} ORDER BY puntaje DESC, creado, nombre LIMIT ?",
+    orden = "actualizado DESC" if modo == "respuesta" else "puntaje DESC, creado, nombre"
+    filas = c.todos(f"SELECT * FROM prospectos WHERE {donde} ORDER BY {orden} LIMIT ?",
                     (*params, cuantos + len(bloq)))
     filas = [f for f in filas if f["telefono"] not in bloq][:cuantos]
     pendientes = c.valor(f"SELECT COUNT(*) FROM prospectos WHERE {donde}", params) or 0
@@ -114,7 +121,7 @@ def fila(c: Con, modo: str = "nuevos", busqueda_id: str = "", puntaje_min: int =
         tarjetas.append({**presenta(f), "mensaje": m["texto"], "plantilla": m["plantilla"],
                          "whatsapp": enlace_whatsapp(f["telefono"], m["texto"])})
     return {"tarjetas": tarjetas, "pendientes": pendientes, "enviados_hoy": enviados_hoy(c, "whatsapp_enviado"),
-            "limite": int(aj.get("limite_whatsapp") or 30), "aviso": aviso}
+            "limite": int(aj.get("limite_whatsapp") or 30), "aviso": aviso, "tiene_video": bool(aj.get("mi_video"))}
 
 
 def accion(c: Con, pid: str, que: str) -> dict:
@@ -122,7 +129,10 @@ def accion(c: Con, pid: str, que: str) -> dict:
     if not p:
         raise KeyError(pid)
     momento = ahora()
-    if que == "whatsapp_enviado":
+    if que == "respuesta_enviada":
+        c.ejecuta("UPDATE prospectos SET ultimo_contacto = ?, actualizado = ? WHERE id = ?", (momento, momento, pid))
+        registra(c, pid, "respuesta_enviada", "Video y propuesta")
+    elif que == "whatsapp_enviado":
         nuevo = "contactado" if p["estado"] in ("nuevo", "contactado") else p["estado"]
         c.ejecuta("UPDATE prospectos SET estado = ?, intentos = intentos + 1, ultimo_contacto = ?, "
                   "pospuesto_hasta = NULL, actualizado = ? WHERE id = ?", (nuevo, momento, momento, pid))
@@ -196,11 +206,14 @@ def detalle(c: Con, pid: str) -> dict:
         raise KeyError(pid)
     aj = ajustes(c)
     act = c.todos("SELECT tipo, detalle, creada FROM actividad WHERE prospecto_id = ? ORDER BY creada DESC", (pid,))
-    w = mensajes.arma(c, p, aj, "seguimiento" if p["intentos"] else "whatsapp")
+    canal = ("respuesta" if p["estado"] in ("respondio", "interesado")
+             else "seguimiento" if p["intentos"] else "whatsapp")
+    w = mensajes.arma(c, p, aj, canal)
     m = mensajes.arma(c, p, aj, "correo")
-    return {**presenta(p), "actividad": act,
+    return {**presenta(p), "actividad": act, "canal_mensaje": canal,
             "whatsapp": enlace_whatsapp(p["telefono"], w["texto"]) if p["telefono"] else "",
-            "mensaje": w["texto"], "correo_asunto": m["asunto"], "correo_texto": m["texto"]}
+            "mensaje": w["texto"], "correo_asunto": m["asunto"], "correo_texto": m["texto"],
+            "tiene_video": bool(aj.get("mi_video"))}
 
 
 def resumen(c: Con) -> dict:
@@ -220,6 +233,9 @@ def resumen(c: Con) -> dict:
         "listos_whatsapp": c.valor("SELECT COUNT(*) FROM prospectos WHERE estado = 'nuevo' AND telefono <> ''") or 0,
         "listos_correo": c.valor("SELECT COUNT(*) FROM prospectos WHERE estado = 'nuevo' AND correo <> ''") or 0,
         "por_dar_seguimiento": seguimiento,
+        "contestaron_sin_video": c.valor("SELECT COUNT(*) FROM prospectos p WHERE estado IN ('respondio', 'interesado') "
+                                         "AND telefono <> '' AND NOT EXISTS (SELECT 1 FROM actividad a WHERE "
+                                         "a.prospecto_id = p.id AND a.tipo = 'respuesta_enviada')") or 0,
         "whatsapp_hoy": enviados_hoy(c, "whatsapp_enviado"), "correos_hoy": enviados_hoy(c, "correo_enviado"),
         "limite_whatsapp": int(aj.get("limite_whatsapp") or 30), "limite_correos": int(aj.get("limite_correos") or 40),
         "google_hoy": c.valor("SELECT COALESCE(SUM(solicitudes), 0) FROM busquedas WHERE fuente = 'google' "

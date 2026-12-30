@@ -68,7 +68,7 @@ CREATE INDEX IF NOT EXISTS actividad_prospecto ON actividad (prospecto_id, cread
 CREATE INDEX IF NOT EXISTS actividad_tipo ON actividad (tipo, creada);
 CREATE TABLE IF NOT EXISTS plantillas (
     id TEXT PRIMARY KEY,
-    canal TEXT NOT NULL CHECK (canal IN ('whatsapp', 'correo', 'seguimiento')),
+    canal TEXT NOT NULL CHECK (canal IN ('whatsapp', 'correo', 'seguimiento', 'respuesta')),
     nombre TEXT NOT NULL,
     asunto TEXT NOT NULL DEFAULT '',
     cuerpo TEXT NOT NULL,
@@ -154,11 +154,34 @@ class BaseDatos:
         crudo = self._abre()
         try:
             crudo.executescript(ESQUEMA)
+            _migra(crudo)
         finally:
             crudo.close()
         from .mensajes import siembra_plantillas   # plantillas iniciales si la base es nueva
         with self.tx() as c:
             siembra_plantillas(c)
+
+
+def _migra(crudo: sqlite3.Connection) -> None:
+    """Actualiza bases creadas con versiones anteriores sin perder datos."""
+    sql = crudo.execute("SELECT sql FROM sqlite_master WHERE name = 'plantillas'").fetchone()[0]
+    if "'respuesta'" not in sql:      # v1.0: la tabla no aceptaba plantillas "Cuando contestan"
+        crudo.executescript("""
+            BEGIN;
+            ALTER TABLE plantillas RENAME TO plantillas_v1;
+            CREATE TABLE plantillas (
+                id TEXT PRIMARY KEY,
+                canal TEXT NOT NULL CHECK (canal IN ('whatsapp', 'correo', 'seguimiento', 'respuesta')),
+                nombre TEXT NOT NULL,
+                asunto TEXT NOT NULL DEFAULT '',
+                cuerpo TEXT NOT NULL,
+                activa INTEGER NOT NULL DEFAULT 1,
+                orden INTEGER NOT NULL DEFAULT 0
+            );
+            INSERT INTO plantillas SELECT * FROM plantillas_v1;
+            DROP TABLE plantillas_v1;
+            COMMIT;
+        """)
 
 
 _bd: BaseDatos | None = None
@@ -185,6 +208,7 @@ PREDETERMINADOS = {
     "mi_negocio": "",
     "mi_telefono": "",
     "mi_sitio": "",
+    "mi_video": "",
     "ciudad": "",
     "limite_whatsapp": "30",
     "limite_correos": "40",
