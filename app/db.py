@@ -1,0 +1,210 @@
+"""Base de datos local (SQLite). Cada operación abre su conexión; las escrituras van de una en una."""
+from __future__ import annotations
+
+import datetime as dt
+import sqlite3
+import threading
+import uuid
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+from . import config
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS ajustes (
+    clave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS busquedas (
+    id TEXT PRIMARY KEY,
+    giro TEXT NOT NULL,
+    ciudad TEXT NOT NULL,
+    fuente TEXT NOT NULL,
+    encontrados INTEGER NOT NULL DEFAULT 0,
+    nuevos INTEGER NOT NULL DEFAULT 0,
+    solicitudes INTEGER NOT NULL DEFAULT 0,
+    creada TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS prospectos (
+    id TEXT PRIMARY KEY,
+    fuente TEXT NOT NULL,
+    fuente_id TEXT NOT NULL,
+    busqueda_id TEXT REFERENCES busquedas(id) ON DELETE SET NULL,
+    nombre TEXT NOT NULL,
+    giro TEXT NOT NULL DEFAULT '',
+    ciudad TEXT NOT NULL DEFAULT '',
+    direccion TEXT NOT NULL DEFAULT '',
+    telefono TEXT NOT NULL DEFAULT '',          -- 10 dígitos, o vacío si no hay uno válido
+    telefono_original TEXT NOT NULL DEFAULT '',
+    correo TEXT NOT NULL DEFAULT '',
+    sitio_web TEXT NOT NULL DEFAULT '',
+    maps_url TEXT NOT NULL DEFAULT '',
+    calificacion REAL,                          -- NULL = la fuente no lo informa
+    num_resenas INTEGER,
+    num_fotos INTEGER,
+    tiene_horario INTEGER,
+    faltantes TEXT NOT NULL DEFAULT '[]',
+    puntaje INTEGER NOT NULL DEFAULT 0,
+    estado TEXT NOT NULL DEFAULT 'nuevo' CHECK (estado IN
+        ('nuevo', 'contactado', 'respondio', 'interesado', 'cliente', 'no_interesado', 'sin_whatsapp', 'no_contactar')),
+    notas TEXT NOT NULL DEFAULT '',
+    intentos INTEGER NOT NULL DEFAULT 0,
+    ultimo_contacto TEXT,
+    pospuesto_hasta TEXT,
+    creado TEXT NOT NULL,
+    actualizado TEXT NOT NULL,
+    UNIQUE (fuente, fuente_id)
+);
+CREATE INDEX IF NOT EXISTS prospectos_estado ON prospectos (estado, puntaje);
+CREATE INDEX IF NOT EXISTS prospectos_telefono ON prospectos (telefono);
+CREATE TABLE IF NOT EXISTS actividad (
+    id TEXT PRIMARY KEY,
+    prospecto_id TEXT NOT NULL REFERENCES prospectos(id) ON DELETE CASCADE,
+    tipo TEXT NOT NULL,
+    detalle TEXT NOT NULL DEFAULT '',
+    creada TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS actividad_prospecto ON actividad (prospecto_id, creada);
+CREATE INDEX IF NOT EXISTS actividad_tipo ON actividad (tipo, creada);
+CREATE TABLE IF NOT EXISTS plantillas (
+    id TEXT PRIMARY KEY,
+    canal TEXT NOT NULL CHECK (canal IN ('whatsapp', 'correo', 'seguimiento')),
+    nombre TEXT NOT NULL,
+    asunto TEXT NOT NULL DEFAULT '',
+    cuerpo TEXT NOT NULL,
+    activa INTEGER NOT NULL DEFAULT 1,
+    orden INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS no_contactar (
+    valor TEXT PRIMARY KEY,                     -- teléfono de 10 dígitos o correo en minúsculas
+    motivo TEXT NOT NULL DEFAULT '',
+    creado TEXT NOT NULL
+);
+"""
+
+
+def ahora() -> str:
+    return dt.datetime.now(config.ZONA).replace(microsecond=0, tzinfo=None).isoformat()
+
+
+def hoy() -> str:
+    return dt.datetime.now(config.ZONA).date().isoformat()
+
+
+def nuevo_id() -> str:
+    return uuid.uuid4().hex[:16]
+
+
+class Con:
+    def __init__(self, crudo: sqlite3.Connection):
+        self.crudo = crudo
+
+    def todos(self, sql: str, params: tuple | list = ()) -> list[dict]:
+        cur = self.crudo.execute(sql, tuple(params))
+        if cur.description is None:
+            return []
+        cols = [c[0] for c in cur.description]
+        return [dict(zip(cols, f)) for f in cur.fetchall()]
+
+    def uno(self, sql: str, params: tuple | list = ()) -> dict | None:
+        f = self.todos(sql, params)
+        return f[0] if f else None
+
+    def valor(self, sql: str, params: tuple | list = ()) -> Any:
+        f = self.uno(sql, params)
+        return next(iter(f.values())) if f else None
+
+    def ejecuta(self, sql: str, params: tuple | list = ()) -> int:
+        return self.crudo.execute(sql, tuple(params)).rowcount
+
+
+class BaseDatos:
+    def __init__(self, ruta: str):
+        self.ruta = ruta
+        self._candado = threading.Lock()
+
+    def _abre(self) -> sqlite3.Connection:
+        c = sqlite3.connect(self.ruta, isolation_level=None, check_same_thread=False, timeout=15)
+        c.execute("PRAGMA foreign_keys = ON")
+        if self.ruta != ":memory:":
+            c.execute("PRAGMA journal_mode = WAL")
+        return c
+
+    @contextmanager
+    def tx(self, escritura: bool = True) -> Iterator[Con]:
+        crudo = self._abre()
+        if escritura:
+            self._candado.acquire()
+        try:
+            crudo.execute("BEGIN IMMEDIATE" if escritura else "BEGIN")
+            yield Con(crudo)
+            crudo.execute("COMMIT")
+        except Exception:
+            try:
+                crudo.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            if escritura:
+                self._candado.release()
+            crudo.close()
+
+    def crea_esquema(self) -> None:
+        crudo = self._abre()
+        try:
+            crudo.executescript(ESQUEMA)
+        finally:
+            crudo.close()
+        from .mensajes import siembra_plantillas   # plantillas iniciales si la base es nueva
+        with self.tx() as c:
+            siembra_plantillas(c)
+
+
+_bd: BaseDatos | None = None
+
+
+def bd() -> BaseDatos:
+    global _bd
+    if _bd is None:
+        _bd = BaseDatos(config.RUTA_BD)
+    return _bd
+
+
+def usa(ruta: str) -> BaseDatos:
+    global _bd
+    _bd = BaseDatos(ruta)
+    return _bd
+
+
+# ------------------------------------------------------------ ajustes
+PREDETERMINADOS = {
+    "google_clave": "",
+    "google_tipo": "demo",            # demo | completa
+    "mi_nombre": "",
+    "mi_negocio": "",
+    "mi_telefono": "",
+    "mi_sitio": "",
+    "ciudad": "",
+    "limite_whatsapp": "30",
+    "limite_correos": "40",
+    "dias_seguimiento": "4",
+    "smtp_host": "smtp.gmail.com",
+    "smtp_puerto": "587",
+    "smtp_usuario": "",
+    "smtp_clave": "",
+}
+SECRETOS = {"google_clave", "smtp_clave"}
+
+
+def ajustes(c: Con) -> dict[str, str]:
+    a = dict(PREDETERMINADOS)
+    for f in c.todos("SELECT clave, valor FROM ajustes"):
+        if f["clave"] in a:
+            a[f["clave"]] = f["valor"]
+    return a
+
+
+def guarda_ajuste(c: Con, clave: str, valor: str) -> None:
+    c.ejecuta("INSERT INTO ajustes (clave, valor) VALUES (?, ?) "
+              "ON CONFLICT (clave) DO UPDATE SET valor = excluded.valor", (clave, valor))
