@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="Prospecta · Buscador de clientes" width="420"></p>
+
 # Prospecta · buscador de clientes
 
 Herramienta de escritorio para quien vende **páginas web y mejora de perfiles de Google** a negocios locales. Quita las partes lentas de buscar clientes:
@@ -9,6 +11,7 @@ Herramienta de escritorio para quien vende **páginas web y mejora de perfiles d
 | Escribir un mensaje para cada uno | Arma un mensaje personalizado con lo que le falta a ese negocio |
 | Copiar el número y abrir WhatsApp | Fila de un clic: se abre WhatsApp con el mensaje listo |
 | Recordar a quién ya le escribiste | Estados, notas, historial, seguimiento a los que no contestaron y exportación a Excel |
+| Mandar tu presentación a los que contestan | Pestaña "Contestaron": el mensaje con tu video y tu propuesta, listo para enviar |
 
 ![Fila de WhatsApp](docs/fila.png)
 
@@ -48,7 +51,7 @@ Tus prospectos, notas y claves se guardan en un archivo de tu computadora (`%LOC
 - **Seguridad local:** solo responde a `127.0.0.1`/`localhost` (protege contra DNS rebinding), exige una cabecera propia en toda modificación (CSRF) y nunca devuelve las claves guardadas a la interfaz.
 - **Trabajos en segundo plano:** envío de correos con pausas aleatorias y búsqueda de correos públicos en las páginas de los negocios, con progreso y botón para detener.
 - **Interfaz:** React 19 + Vite, Chart.js para el embudo.
-- **Pruebas:** 43 pruebas con Google y OpenStreetMap simulados (`httpx.MockTransport`) y SMTP falso. Corren en GitHub Actions, y otro flujo arma y prueba el `.exe` de Windows con PyInstaller.
+- **Pruebas:** 46 pruebas con Google y OpenStreetMap simulados (`httpx.MockTransport`) y SMTP falso. Corren en GitHub Actions, y otro flujo arma y prueba el `.exe` de Windows con PyInstaller.
 
 ```bash
 pip install -r requirements-dev.txt
