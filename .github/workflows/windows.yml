@@ -8,7 +8,7 @@ on:
       version:
         description: "Número de versión (por ejemplo v1.0.0)"
         required: true
-        default: "v1.3.0"
+        default: "v1.4.0"
   push:
     tags: ["v*"]
 
@@ -27,6 +27,17 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
+
+      - name: Revisar que la versión coincida con el código
+        shell: bash
+        env:
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          CODIGO=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' app/main.py)
+          if [ "v$CODIGO" != "$VERSION" ]; then
+            echo "::error::La versión pedida ($VERSION) no coincide con VERSION en app/main.py (v$CODIGO)."
+            exit 1
+          fi
 
       - name: Compilar la interfaz
         working-directory: web
@@ -76,8 +87,10 @@ jobs:
           VERSION: ${{ github.event.inputs.version || github.ref_name }}
         run: |
           NOTAS="Versión para Windows. Descarga Prospecta.exe y ábrelo: se abre en tu navegador y tus prospectos y claves se guardan solo en tu computadora. Windows puede mostrar un aviso porque el programa no está firmado: elige 'Más información' y luego 'Ejecutar de todas formas'."
+          # Huella SHA-256: el programa la usa para comprobar que la actualización llegó completa
+          sha256sum dist/Prospecta.exe | cut -d' ' -f1 > dist/Prospecta.exe.sha256
           if gh release view "$VERSION" > /dev/null 2>&1; then
-            gh release upload "$VERSION" dist/Prospecta.exe --clobber
+            gh release upload "$VERSION" dist/Prospecta.exe dist/Prospecta.exe.sha256 --clobber
           else
-            gh release create "$VERSION" dist/Prospecta.exe --target "$GITHUB_SHA" --title "Prospecta $VERSION" --notes "$NOTAS" --latest
+            gh release create "$VERSION" dist/Prospecta.exe dist/Prospecta.exe.sha256 --target "$GITHUB_SHA" --title "Prospecta $VERSION" --notes "$NOTAS" --latest
           fi
