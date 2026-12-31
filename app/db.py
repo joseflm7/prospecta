@@ -81,6 +81,56 @@ CREATE TABLE IF NOT EXISTS no_contactar (
     motivo TEXT NOT NULL DEFAULT '',
     creado TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS proyectos (
+    id TEXT PRIMARY KEY,
+    prospecto_id TEXT REFERENCES prospectos(id) ON DELETE SET NULL,
+    cliente TEXT NOT NULL,
+    contacto TEXT NOT NULL DEFAULT '',
+    telefono TEXT NOT NULL DEFAULT '',
+    servicio TEXT NOT NULL DEFAULT '',
+    etapa TEXT NOT NULL DEFAULT 'propuesta' CHECK (etapa IN
+        ('propuesta', 'aceptado', 'en_desarrollo', 'revision', 'publicado', 'cancelado')),
+    precio REAL NOT NULL DEFAULT 0,
+    url_muestra TEXT NOT NULL DEFAULT '',
+    url_publica TEXT NOT NULL DEFAULT '',
+    dominio TEXT NOT NULL DEFAULT '',
+    dominio_vence TEXT,
+    entrega TEXT,
+    soporte_hasta TEXT,
+    proxima_accion TEXT NOT NULL DEFAULT '',
+    proxima_fecha TEXT,
+    cf_sitio TEXT NOT NULL DEFAULT '',          -- site_tag de Cloudflare Web Analytics
+    notas TEXT NOT NULL DEFAULT '',
+    creado TEXT NOT NULL,
+    actualizado TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS proyectos_etapa ON proyectos (etapa, proxima_fecha);
+CREATE TABLE IF NOT EXISTS pagos (
+    id TEXT PRIMARY KEY,
+    proyecto_id TEXT NOT NULL REFERENCES proyectos(id) ON DELETE CASCADE,
+    monto REAL NOT NULL CHECK (monto > 0),
+    fecha TEXT NOT NULL,
+    concepto TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS pendientes (
+    id TEXT PRIMARY KEY,
+    proyecto_id TEXT NOT NULL REFERENCES proyectos(id) ON DELETE CASCADE,
+    texto TEXT NOT NULL,
+    hecho INTEGER NOT NULL DEFAULT 0,
+    orden INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS visitas (
+    proyecto_id TEXT NOT NULL REFERENCES proyectos(id) ON DELETE CASCADE,
+    fecha TEXT NOT NULL,
+    vistas INTEGER NOT NULL DEFAULT 0,
+    visitas INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (proyecto_id, fecha)
+);
+CREATE TABLE IF NOT EXISTS visitas_detalle (
+    proyecto_id TEXT PRIMARY KEY REFERENCES proyectos(id) ON DELETE CASCADE,
+    datos TEXT NOT NULL,                        -- páginas, origen, dispositivos y países de los últimos 30 días
+    actualizado TEXT NOT NULL
+);
 """
 
 
@@ -237,8 +287,10 @@ PREDETERMINADOS = {
     "smtp_puerto": "587",
     "smtp_usuario": "",
     "smtp_clave": "",
+    "cf_cuenta": "",
+    "cf_token": "",
 }
-SECRETOS = {"google_clave", "smtp_clave"}
+SECRETOS = {"google_clave", "smtp_clave", "cf_token"}
 
 
 def ajustes(c: Con) -> dict[str, str]:
