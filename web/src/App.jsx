@@ -4,6 +4,7 @@ import Inicio from './paginas/Inicio.jsx'
 import Buscar from './paginas/Buscar.jsx'
 import Fila from './paginas/Fila.jsx'
 import Prospectos from './paginas/Prospectos.jsx'
+import Proyectos from './paginas/Proyectos.jsx'
 import Correos from './paginas/Correos.jsx'
 import Plantillas from './paginas/Plantillas.jsx'
 import Ajustes from './paginas/Ajustes.jsx'
@@ -13,6 +14,7 @@ const PAGINAS = [
   { ruta: 'buscar', texto: 'Buscar negocios', icono: '⌕', C: Buscar },
   { ruta: 'fila', texto: 'Fila de WhatsApp', icono: '✆', C: Fila },
   { ruta: 'prospectos', texto: 'Prospectos', icono: '☰', C: Prospectos },
+  { ruta: 'proyectos', texto: 'Proyectos', icono: '▣', C: Proyectos },
   { ruta: 'correos', texto: 'Correos', icono: '✉', C: Correos },
   { ruta: 'plantillas', texto: 'Mensajes', icono: '✎', C: Plantillas },
   { ruta: 'ajustes', texto: 'Ajustes', icono: '⚙', C: Ajustes },
