@@ -33,9 +33,12 @@ export const ESTADOS = {
   interesado: { texto: 'Interesado', clase: 'e-int' },
   cliente: { texto: 'Cliente', clase: 'e-cli' },
   no_interesado: { texto: 'No le interesó', clase: 'e-no' },
+  sin_respuesta: { texto: 'No contestó', clase: 'e-gris' },
   sin_whatsapp: { texto: 'Sin WhatsApp', clase: 'e-gris' },
   no_contactar: { texto: 'No contactar', clase: 'e-bloq' },
 }
+
+export const ARCHIVADOS = ['no_interesado', 'sin_respuesta', 'sin_whatsapp', 'no_contactar']
 
 export const telLindo = t => (t && t.length === 10 ? `${t.slice(0, 3)} ${t.slice(3, 6)} ${t.slice(6)}` : t || '')
 
