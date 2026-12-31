@@ -11,6 +11,8 @@ const FUENTE = { google: 'Google', osm: 'OpenStreetMap' }
 export default function Inicio() {
   const [r, setR] = useState(null)
   const [aj, setAj] = useState(null)
+  const [pr, setPr] = useState(null)
+  useEffect(() => { get('/api/proyectos').then(d => setPr(d.resumen)).catch(() => {}) }, [])
   const [error, setError] = useState('')
   useEffect(() => {
     Promise.all([get('/api/resumen'), get('/api/ajustes')]).then(([a, b]) => { setR(a); setAj(b) }).catch(e => setError(e.message))
@@ -56,6 +58,18 @@ export default function Inicio() {
         </div>
       </div>
 
+      {pr && (pr.activos > 0 || pr.publicados > 0) && (
+        <div className="kpis">
+          <a className="kpi" href="#/proyectos"><span className="n">{pr.activos}</span><span>proyectos en proceso</span><small>{pr.publicados} publicados</small></a>
+          <a className="kpi" href="#/proyectos"><span className="n">${Math.round(pr.por_cobrar).toLocaleString('es-MX')}</span><span>por cobrar</span></a>
+          <a className="kpi" href="#/proyectos"><span className="n">{pr.visitas_30.toLocaleString('es-MX')}</span><span>visitas a tus páginas</span><small>últimos 30 días</small></a>
+        </div>
+      )}
+      {pr && pr.alertas.length > 0 && (
+        <div className="aviso"><strong>Proyectos que necesitan atención</strong>
+          <ul>{pr.alertas.slice(0, 5).map((a, i) => <li key={i}><a href={`#/proyectos?id=${a.proyecto_id}`}>{a.cliente}</a>: {a.texto}</li>)}</ul>
+        </div>
+      )}
       <div className="dos">
         <div className="tarjeta">
           <h2>Tu embudo</h2>

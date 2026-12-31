@@ -64,6 +64,12 @@ function Detalle({ id, alCambiar, alCerrar }) {
               {p.canal_mensaje === 'respuesta' && !p.tiene_video && <small className="tenue">Adjunta tu video en WhatsApp antes de enviar.</small>}
             </>
           )}
+          {['respondio', 'interesado', 'cliente'].includes(p.estado) && (
+            <button className="btn" onClick={async () => {
+              try { const pr = await post('/api/proyectos', { prospecto_id: id }); window.location.hash = `/proyectos?id=${pr.id}` }
+              catch (e) { setError(e.message) }
+            }}>Crear proyecto</button>
+          )}
           {ARCHIVADOS.includes(p.estado) && p.estado !== 'no_contactar' && (
             <button className="btn sec" onClick={async () => {
               try { await post(`/api/prospectos/${id}/accion`, { accion: 'reactivar' }); await carga(); setGuardado('Volvió a la fila de WhatsApp.'); alCambiar() }

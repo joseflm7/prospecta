@@ -15,7 +15,7 @@ function Secreto({ etiqueta, guardada, final, valor, alCambiar, ayuda }) {
 export default function Ajustes() {
   const [aj, setAj] = useState(null)
   const [f, setF] = useState({})
-  const [claves, setClaves] = useState({ google_clave: '', smtp_clave: '' })
+  const [claves, setClaves] = useState({ google_clave: '', smtp_clave: '', cf_token: '' })
   const [modo, setModo] = useState(modoWhatsapp())
   const [bloq, setBloq] = useState([])
   const [nuevoBloq, setNuevoBloq] = useState('')
@@ -35,11 +35,11 @@ export default function Ajustes() {
     setMsj({})
     try {
       const datos = Object.fromEntries(campos.map(k => [k, f[k]]))
-      for (const s of ['google_clave', 'smtp_clave']) if (campos.includes(s) && claves[s]) datos[s] = claves[s].trim()
-      for (const s of ['google_clave', 'smtp_clave']) if (datos[s] === undefined || datos[s] === aj[s]) delete datos[s]
+      for (const s of ['google_clave', 'smtp_clave', 'cf_token']) if (campos.includes(s) && claves[s]) datos[s] = claves[s].trim()
+      for (const s of ['google_clave', 'smtp_clave', 'cf_token']) if (datos[s] === undefined || datos[s] === aj[s]) delete datos[s]
       for (const n of ['limite_whatsapp', 'limite_correos', 'dias_seguimiento', 'smtp_puerto']) if (n in datos) datos[n] = Number(datos[n])
       const a = await put('/api/ajustes', datos)
-      setAj(a); setF(a); setClaves({ google_clave: '', smtp_clave: '' })
+      setAj(a); setF(a); setClaves({ google_clave: '', smtp_clave: '', cf_token: '' })
       setMsj({ [seccion]: 'Guardado.' })
     } catch (e) { setMsj({ [`${seccion}_error`]: e.message }) }
   }
@@ -97,6 +97,22 @@ export default function Ajustes() {
         <div className="botones">
           <button className="btn" onClick={() => guarda(['google_tipo', 'google_clave'], 'google')}>Guardar</button>
           <button className="btn sec" disabled={!aj.google_clave_guardada || probando === 'google'} onClick={() => prueba('/api/ajustes/probar-google', 'google')}>{probando === 'google' ? 'Probando…' : 'Probar clave'}</button>
+        </div>
+      </div>
+
+      <div className="tarjeta form">
+        <h2>Visitas de tus páginas (Cloudflare)</h2>
+        <p className="nota">Cloudflare Web Analytics es gratis y no usa cookies. Crea tu cuenta en dash.cloudflare.com, agrega cada página en "Web Analytics" y crea un token de API con permisos de solo lectura: "Account Analytics: Read" y "Account Settings: Read".</p>
+        <div className="fila">
+          <label>ID de cuenta<input value={f.cf_cuenta} onChange={e => cambia('cf_cuenta', e.target.value)} placeholder="32 letras y números" />
+            <small>Aparece en la página principal de tu cuenta, abajo a la derecha ("Account ID").</small></label>
+          <Secreto etiqueta="Token de API" guardada={aj.cf_token_guardada} final={aj.cf_token_final} valor={claves.cf_token}
+                   alCambiar={v => setClaves(c => ({ ...c, cf_token: v }))} />
+        </div>
+        <Aviso tipo="ok">{msj.cf}</Aviso><Aviso tipo="error">{msj.cf_error}</Aviso>
+        <div className="botones">
+          <button className="btn" onClick={() => guarda(['cf_cuenta', 'cf_token'], 'cf')}>Guardar</button>
+          <button className="btn sec" disabled={!aj.cf_token_guardada || probando === 'cf'} onClick={() => prueba('/api/ajustes/probar-cloudflare', 'cf')}>{probando === 'cf' ? 'Probando…' : 'Probar conexión'}</button>
         </div>
       </div>
 
