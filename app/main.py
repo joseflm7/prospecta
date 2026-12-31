@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 import datetime as dt
 
-from . import correos, estadisticas, mensajes
+from . import actualizacion, correos, estadisticas, mensajes
 from . import proyectos as PR
 from . import prospectos as P
 from .analisis import telefono_mx
@@ -28,7 +28,7 @@ from .fuentes import GIROS, ErrorFuente, google, osm
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("prospecta")
 WEB = Path(__file__).resolve().parent.parent / "web" / "dist"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 
 @contextlib.asynccontextmanager
@@ -164,6 +164,30 @@ def probar_cloudflare():
     except httpx.HTTPError as e:
         raise HTTPException(502, "No se pudo conectar con Cloudflare. Revisa tu conexión a internet.") from e
     return {"ok": True, "sitios": s, "mensaje": f"Conexión correcta: tienes {len(s)} página(s) en Web Analytics."}
+
+
+# ------------------------------------------------------------------ actualizaciones
+@app.get("/api/actualizacion")
+def busca_actualizacion(forzar: bool = False):
+    try:
+        return actualizacion.ultima(VERSION, forzar=forzar)
+    except (ErrorFuente, httpx.HTTPError, ValueError):
+        return {"actual": VERSION, "hay": False, "error": "No se pudo revisar si hay versión nueva (¿sin internet?)."}
+
+
+@app.post("/api/actualizacion/instalar")
+def instala_actualizacion(request: Request):
+    try:
+        info = actualizacion.ultima(VERSION, forzar=True)
+        if not info["hay"]:
+            return {"ok": False, "mensaje": "Ya tienes la versión más reciente."}
+        actualizacion.instala(info, request.url.port or 8830)
+    except ErrorFuente as e:
+        raise HTTPException(400, str(e)) from e
+    except httpx.HTTPError as e:
+        raise HTTPException(502, "No se pudo descargar la versión nueva. Revisa tu conexión a internet.") from e
+    return {"ok": True, "version": info["ultima"],
+            "mensaje": f"Instalando la versión {info['ultima']}. Prospecta se cierra y se vuelve a abrir solo."}
 
 
 # ------------------------------------------------------------------ búsqueda
