@@ -23,7 +23,7 @@ from .fuentes import GIROS, ErrorFuente, google, osm
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("prospecta")
 WEB = Path(__file__).resolve().parent.parent / "web" / "dist"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 
 @contextlib.asynccontextmanager
@@ -193,15 +193,17 @@ def borra_busqueda(bid: str):
 # ------------------------------------------------------------------ prospectos
 @app.get("/api/resumen")
 def resumen():
-    with bd().tx(escritura=False) as c:
+    with bd().tx() as c:
+        P.archiva_sin_respuesta(c)
         return P.resumen(c)
 
 
 @app.get("/api/prospectos")
 def lista(estado: str = "", q: str = "", busqueda: str = "", con: str = "", orden: str = "puntaje",
-          limite: int = 100, desde: int = 0):
-    with bd().tx(escritura=False) as c:
-        return P.lista(c, estado, q, busqueda, con, orden, max(1, min(limite, 500)), max(0, desde))
+          limite: int = 100, desde: int = 0, vista: Literal["activos", "archivados", "todos"] = "activos"):
+    with bd().tx() as c:
+        P.archiva_sin_respuesta(c)
+        return P.lista(c, estado, q, busqueda, con, orden, max(1, min(limite, 500)), max(0, desde), vista)
 
 
 @app.get("/api/prospectos/{pid}")
@@ -231,7 +233,8 @@ def cambia(pid: str, d: Cambio):
 
 
 class Accion(BaseModel):
-    accion: Literal["whatsapp_enviado", "sin_whatsapp", "saltar", "no_contactar", "respuesta_enviada"]
+    accion: Literal["whatsapp_enviado", "sin_whatsapp", "saltar", "no_contactar", "respuesta_enviada", "no_contesto",
+                    "reactivar"]
 
 
 @app.post("/api/prospectos/{pid}/accion")
@@ -241,11 +244,14 @@ def accion(pid: str, a: Accion):
             return P.accion(c, pid, a.accion)
         except KeyError as e:
             _no_existe(e)
+        except ValueError as e:
+            raise HTTPException(400, "Este negocio pidió no ser contactado: no se puede volver a poner en la fila.") from e
 
 
 @app.get("/api/fila")
 def fila(modo: Literal["nuevos", "seguimiento", "respuesta"] = "nuevos", busqueda: str = "", puntaje_min: int = 0):
-    with bd().tx(escritura=False) as c:
+    with bd().tx() as c:
+        P.archiva_sin_respuesta(c)
         return P.fila(c, modo, busqueda, puntaje_min, cuantos=1)
 
 

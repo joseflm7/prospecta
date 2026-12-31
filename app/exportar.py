@@ -12,7 +12,7 @@ from .analisis import telefono_bonito
 from .db import Con
 
 ESTADOS_TEXTO = {"nuevo": "Nuevo", "contactado": "Contactado", "respondio": "Respondió", "interesado": "Interesado",
-                 "cliente": "Cliente", "no_interesado": "No le interesó", "sin_whatsapp": "Sin WhatsApp",
+                 "cliente": "Cliente", "no_interesado": "No le interesó", "sin_respuesta": "No contestó", "sin_whatsapp": "Sin WhatsApp",
                  "no_contactar": "No contactar"}
 
 COLUMNAS = [("Negocio", 34), ("Giro", 20), ("Estado", 14), ("Puntaje", 9), ("Le falta", 48), ("Teléfono", 15),

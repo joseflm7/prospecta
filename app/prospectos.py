@@ -8,7 +8,10 @@ from . import mensajes
 from .analisis import analiza, enlace_whatsapp, telefono_mx
 from .db import Con, ahora, ajustes, hoy, nuevo_id
 
-ESTADOS = ("nuevo", "contactado", "respondio", "interesado", "cliente", "no_interesado", "sin_whatsapp", "no_contactar")
+ESTADOS = ("nuevo", "contactado", "respondio", "interesado", "cliente", "no_interesado", "sin_respuesta", "sin_whatsapp",
+           "no_contactar")
+# Ya no aparecen en la lista principal ni en la fila; se ven en "Archivados"
+ARCHIVADOS = ("no_interesado", "sin_respuesta", "sin_whatsapp", "no_contactar")
 CAMPOS_DATOS = ("nombre", "giro", "direccion", "telefono_original", "sitio_web", "maps_url", "calificacion",
                 "num_resenas", "num_fotos", "tiene_horario")
 
@@ -84,6 +87,18 @@ def _limite_seguimiento(aj: dict) -> str:
     return (dt.date.fromisoformat(hoy()) - dt.timedelta(days=dias)).isoformat() + "T23:59:59"
 
 
+def archiva_sin_respuesta(c: Con) -> int:
+    """Los que no contestaron después del primer mensaje y del seguimiento pasan a "No contestó"."""
+    aj = ajustes(c)
+    ids = [f["id"] for f in c.todos("SELECT id FROM prospectos WHERE estado = 'contactado' AND intentos >= 2 "
+                                    "AND ultimo_contacto <= ?", (_limite_seguimiento(aj),))]
+    momento = ahora()
+    for pid in ids:
+        c.ejecuta("UPDATE prospectos SET estado = 'sin_respuesta', actualizado = ? WHERE id = ?", (momento, pid))
+        registra(c, pid, "estado", "No contestó después de 2 mensajes")
+    return len(ids)
+
+
 def fila(c: Con, modo: str = "nuevos", busqueda_id: str = "", puntaje_min: int = 0, cuantos: int = 1) -> dict:
     aj = ajustes(c)
     cond = ["telefono <> ''", "(pospuesto_hasta IS NULL OR pospuesto_hasta <= ?)", "puntaje >= ?"]
@@ -137,6 +152,15 @@ def accion(c: Con, pid: str, que: str) -> dict:
         c.ejecuta("UPDATE prospectos SET estado = ?, intentos = intentos + 1, ultimo_contacto = ?, "
                   "pospuesto_hasta = NULL, actualizado = ? WHERE id = ?", (nuevo, momento, momento, pid))
         registra(c, pid, "whatsapp_enviado", "Seguimiento" if p["intentos"] else "Primer mensaje")
+    elif que == "no_contesto":
+        c.ejecuta("UPDATE prospectos SET estado = 'sin_respuesta', actualizado = ? WHERE id = ?", (momento, pid))
+        registra(c, pid, "estado", "Archivado: no contestó")
+    elif que == "reactivar":
+        if p["estado"] == "no_contactar":
+            raise ValueError("Pidió no ser contactado")
+        c.ejecuta("UPDATE prospectos SET estado = 'nuevo', intentos = 0, pospuesto_hasta = NULL, actualizado = ? "
+                  "WHERE id = ?", (momento, pid))
+        registra(c, pid, "estado", "Se volvió a poner en la fila")
     elif que == "sin_whatsapp":
         c.ejecuta("UPDATE prospectos SET estado = 'sin_whatsapp', actualizado = ? WHERE id = ?", (momento, pid))
         registra(c, pid, "estado", "El número no tiene WhatsApp")
@@ -173,11 +197,18 @@ def cambia(c: Con, pid: str, estado: str | None = None, notas: str | None = None
 
 
 def lista(c: Con, estado: str = "", texto: str = "", busqueda_id: str = "", con: str = "", orden: str = "puntaje",
-          limite: int = 200, desde: int = 0) -> dict:
+          limite: int = 200, desde: int = 0, vista: str = "activos") -> dict:
     cond, params = ["1 = 1"], []
-    if estado:
-        cond.append("estado = ?")
-        params.append(estado)
+    estados = [e for e in estado.split(",") if e in ESTADOS]
+    if estados:
+        cond.append(f"estado IN ({', '.join('?' * len(estados))})")
+        params += estados
+    elif vista == "archivados":
+        cond.append(f"estado IN ({', '.join('?' * len(ARCHIVADOS))})")
+        params += list(ARCHIVADOS)
+    elif vista == "activos":
+        cond.append(f"estado NOT IN ({', '.join('?' * len(ARCHIVADOS))})")
+        params += list(ARCHIVADOS)
     if busqueda_id:
         cond.append("busqueda_id = ?")
         params.append(busqueda_id)
@@ -197,7 +228,9 @@ def lista(c: Con, estado: str = "", texto: str = "", busqueda_id: str = "", con:
     total = c.valor(f"SELECT COUNT(*) FROM prospectos WHERE {donde}", params)
     filas = c.todos(f"SELECT * FROM prospectos WHERE {donde} ORDER BY {ordenes.get(orden, ordenes['puntaje'])} "
                     "LIMIT ? OFFSET ?", (*params, limite, desde))
-    return {"total": total, "prospectos": [presenta(f) for f in filas]}
+    archivados = c.valor(f"SELECT COUNT(*) FROM prospectos WHERE estado IN ({', '.join('?' * len(ARCHIVADOS))})",
+                         ARCHIVADOS)
+    return {"total": total, "archivados": archivados, "prospectos": [presenta(f) for f in filas]}
 
 
 def detalle(c: Con, pid: str) -> dict:
@@ -221,7 +254,8 @@ def resumen(c: Con) -> dict:
     for f in c.todos("SELECT estado, COUNT(*) n FROM prospectos GROUP BY estado"):
         por_estado[f["estado"]] = f["n"]
     total = sum(por_estado.values())
-    contactados = sum(por_estado[e] for e in ("contactado", "respondio", "interesado", "cliente", "no_interesado"))
+    contactados = sum(por_estado[e] for e in ("contactado", "respondio", "interesado", "cliente", "no_interesado",
+                                               "sin_respuesta"))
     respondieron = sum(por_estado[e] for e in ("respondio", "interesado", "cliente", "no_interesado"))
     aj = ajustes(c)
     seguimiento = c.valor("SELECT COUNT(*) FROM prospectos WHERE estado = 'contactado' AND intentos < 2 AND "

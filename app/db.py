@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS prospectos (
     faltantes TEXT NOT NULL DEFAULT '[]',
     puntaje INTEGER NOT NULL DEFAULT 0,
     estado TEXT NOT NULL DEFAULT 'nuevo' CHECK (estado IN
-        ('nuevo', 'contactado', 'respondio', 'interesado', 'cliente', 'no_interesado', 'sin_whatsapp', 'no_contactar')),
+        ('nuevo', 'contactado', 'respondio', 'interesado', 'cliente', 'no_interesado', 'sin_respuesta', 'sin_whatsapp',
+         'no_contactar')),
     notas TEXT NOT NULL DEFAULT '',
     intentos INTEGER NOT NULL DEFAULT 0,
     ultimo_contacto TEXT,
@@ -182,6 +183,25 @@ def _migra(crudo: sqlite3.Connection) -> None:
             DROP TABLE plantillas_v1;
             COMMIT;
         """)
+    sql = crudo.execute("SELECT sql FROM sqlite_master WHERE name = 'prospectos'").fetchone()[0]
+    if "'sin_respuesta'" not in sql:  # v1.1: no existía el estado "No contestó"
+        inicio = ESQUEMA.index("CREATE TABLE IF NOT EXISTS prospectos")
+        fin = ESQUEMA.index(");", inicio) + 2
+        nueva = ESQUEMA[inicio:fin].replace("CREATE TABLE IF NOT EXISTS prospectos", "CREATE TABLE prospectos_nueva")
+        crudo.execute("PRAGMA foreign_keys = OFF")
+        try:
+            crudo.executescript(f"""
+                BEGIN;
+                {nueva}
+                INSERT INTO prospectos_nueva SELECT * FROM prospectos;
+                DROP TABLE prospectos;
+                ALTER TABLE prospectos_nueva RENAME TO prospectos;
+                CREATE INDEX IF NOT EXISTS prospectos_estado ON prospectos (estado, puntaje);
+                CREATE INDEX IF NOT EXISTS prospectos_telefono ON prospectos (telefono);
+                COMMIT;
+            """)
+        finally:
+            crudo.execute("PRAGMA foreign_keys = ON")
 
 
 _bd: BaseDatos | None = None
