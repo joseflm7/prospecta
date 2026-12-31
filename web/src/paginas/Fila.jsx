@@ -54,7 +54,7 @@ export default function Fila({ params }) {
   useEffect(() => {
     if (modo !== 'respuesta' || quien.trim().length < 2) { setBuscados([]); return }
     const t = setTimeout(() => {
-      get(`/api/prospectos?${new URLSearchParams({ q: quien, estado: 'contactado', limite: 6 })}`)
+      get(`/api/prospectos?${new URLSearchParams({ q: quien, estado: 'contactado,sin_respuesta', limite: 6 })}`)
         .then(r => setBuscados(r.prospectos)).catch(() => {})
     }, 250)
     return () => clearTimeout(t)
@@ -150,6 +150,7 @@ export default function Fila({ params }) {
             <div className="botones">
               <button className="btn verde grande" onClick={abre} disabled={!texto.trim()}>Abrir en WhatsApp</button>
               {!respuesta && <button className="btn sec" onClick={() => marca('saltar', 'Saltaste {n}: vuelve a la fila mañana.')} disabled={ocupado}>Saltar por hoy</button>}
+              {modo === 'seguimiento' && <button className="btn sec" onClick={() => marca('no_contesto', '{n} pasó a Archivados (no contestó).')} disabled={ocupado}>No insistir, archivar</button>}
             </div>
           ) : (
             <div className="confirma">

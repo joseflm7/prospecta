@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ESTADOS, abreWhatsapp, fechaHora, get, patch, telLindo } from '../api.js'
+import { ARCHIVADOS, ESTADOS, abreWhatsapp, fechaHora, get, patch, post, telLindo } from '../api.js'
 import { Aviso, Cargando, Estado, Faltantes, Puntaje } from '../comunes.jsx'
 
 const ACTIVIDAD = {
@@ -56,13 +56,19 @@ function Detalle({ id, alCambiar, alCerrar }) {
             <dt>Mapa</dt><dd>{p.maps_url ? <a href={p.maps_url} target="_blank" rel="noreferrer">Abrir</a> : '—'}</dd>
             <dt>Fuente</dt><dd>{p.fuente === 'google' ? 'Google' : 'OpenStreetMap'}</dd>
           </dl>
-          {p.telefono && p.estado !== 'no_contactar' && (
+          {p.telefono && !['no_contactar', 'sin_whatsapp'].includes(p.estado) && (
             <>
               <button className="btn verde" onClick={() => abreWhatsapp(p.telefono, p.mensaje)}>
                 {p.canal_mensaje === 'respuesta' ? 'Mandar video y propuesta' : 'Escribir por WhatsApp'}
               </button>
               {p.canal_mensaje === 'respuesta' && !p.tiene_video && <small className="tenue">Adjunta tu video en WhatsApp antes de enviar.</small>}
             </>
+          )}
+          {ARCHIVADOS.includes(p.estado) && p.estado !== 'no_contactar' && (
+            <button className="btn sec" onClick={async () => {
+              try { await post(`/api/prospectos/${id}/accion`, { accion: 'reactivar' }); await carga(); setGuardado('Volvió a la fila de WhatsApp.'); alCambiar() }
+              catch (e) { setError(e.message) }
+            }}>Volver a ponerlo en la fila</button>
           )}
           <label>Estado
             <select value={p.estado} onChange={e => guarda({ estado: e.target.value }, 'Estado actualizado.')}>
@@ -94,7 +100,8 @@ function Detalle({ id, alCambiar, alCerrar }) {
 }
 
 export default function Prospectos({ params }) {
-  const [filtro, setFiltro] = useState({ estado: params.estado || '', q: '', con: '', orden: 'puntaje', busqueda: params.busqueda || '' })
+  const [filtro, setFiltro] = useState({ estado: params.estado || '', q: '', con: '', orden: 'puntaje', busqueda: params.busqueda || '',
+    vista: params.vista === 'archivados' ? 'archivados' : 'activos' })
   const [datos, setDatos] = useState(null)
   const [busquedas, setBusquedas] = useState([])
   const [abierto, setAbierto] = useState(null)
@@ -120,11 +127,20 @@ export default function Prospectos({ params }) {
         <h1>Prospectos</h1>
         <a className="btn sec chico" href="/api/exportar.xlsx" download>Descargar Excel</a>
       </div>
+      <div className="pestanas" role="tablist">
+        <button role="tab" aria-selected={filtro.vista === 'activos'} className={filtro.vista === 'activos' ? 'activa' : ''}
+                onClick={() => { cambia('vista', 'activos'); cambia('estado', '') }}>Activos</button>
+        <button role="tab" aria-selected={filtro.vista === 'archivados'} className={filtro.vista === 'archivados' ? 'activa' : ''}
+                onClick={() => { cambia('vista', 'archivados'); cambia('estado', '') }}>
+          Archivados{datos?.archivados ? ` (${datos.archivados})` : ''}</button>
+      </div>
+      {filtro.vista === 'archivados' && <p className="nota">Aquí quedan los que no les interesó, no contestaron después de 2 mensajes, no tienen WhatsApp o pidieron no ser contactados. Ya no aparecen en la fila ni en tus búsquedas.</p>}
       <div className="filtros">
         <input type="search" placeholder="Buscar por nombre, giro, teléfono o nota" value={filtro.q} onChange={e => cambia('q', e.target.value)} aria-label="Buscar" />
         <select value={filtro.estado} onChange={e => cambia('estado', e.target.value)} aria-label="Estado">
           <option value="">Todos los estados</option>
-          {Object.entries(ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.texto}</option>)}
+          {Object.entries(ESTADOS).filter(([k]) => ARCHIVADOS.includes(k) === (filtro.vista === 'archivados'))
+            .map(([k, v]) => <option key={k} value={k}>{v.texto}</option>)}
         </select>
         <select value={filtro.busqueda} onChange={e => cambia('busqueda', e.target.value)} aria-label="Búsqueda">
           <option value="">Todas las búsquedas</option>
