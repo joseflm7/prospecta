@@ -154,7 +154,7 @@ def test_sin_whatsapp_y_no_contactar(api, falso_google):
     with bd().tx() as c:
         c.ejecuta("DELETE FROM prospectos")
     api.post("/api/buscar", json={"giro": "restaurantes", "ciudad": "Tuxtepec", "fuente": "google"})
-    estados = {p["telefono"]: p["estado"] for p in api.get("/api/prospectos").json()["prospectos"]}
+    estados = {p["telefono"]: p["estado"] for p in api.get("/api/prospectos?vista=todos").json()["prospectos"]}
     assert estados[t["telefono"]] == "no_contactar"
     assert all(x["telefono"] != t["telefono"] for x in api.get("/api/fila").json()["tarjetas"])
 
@@ -287,7 +287,7 @@ def test_correos_en_html():
 def test_no_contactar_manual(api, falso_osm):
     api.post("/api/buscar", json={"giro": "ferreterías", "ciudad": "Tuxtepec", "fuente": "osm"})
     assert api.post("/api/no-contactar", json={"valor": "+52 287 875 1234"}).json()["valor"] == "2878751234"
-    lupita = next(p for p in api.get("/api/prospectos").json()["prospectos"] if p["telefono"] == "2878751234")
+    lupita = next(p for p in api.get("/api/prospectos?vista=archivados").json()["prospectos"] if p["telefono"] == "2878751234")
     assert lupita["estado"] == "no_contactar"
     assert api.post("/api/no-contactar", json={"valor": "12345"}).status_code == 422
 
@@ -331,3 +331,45 @@ def test_enlace_de_video_valido_y_frase_en_correo(api):
     api.put("/api/ajustes", json={"mi_video": ""})
     v = api.post("/api/plantillas/vista", json={"cuerpo": correo["cuerpo"]}).json()["texto"]
     assert "video" not in v and "\n\n\n" not in v
+
+
+# ------------------------------------------------------------------ archivados (v1.2)
+def _contacta_dos_veces(api, pid):
+    for _ in range(2):
+        api.post(f"/api/prospectos/{pid}/accion", json={"accion": "whatsapp_enviado"})
+        with bd().tx() as c:
+            c.ejecuta("UPDATE prospectos SET ultimo_contacto = '2020-01-01T10:00:00' WHERE id = ?", (pid,))
+
+
+def test_los_que_no_contestan_se_archivan_solos(api, falso_google):
+    configura(api)
+    api.post("/api/buscar", json={"giro": "restaurantes", "ciudad": "Tuxtepec", "fuente": "google"})
+    t = api.get("/api/fila").json()["tarjetas"][0]
+    _contacta_dos_veces(api, t["id"])
+    activos = api.get("/api/prospectos").json()
+    assert t["id"] not in [p["id"] for p in activos["prospectos"]] and activos["archivados"] == 1
+    arch = api.get("/api/prospectos?vista=archivados").json()["prospectos"]
+    assert [(p["id"], p["estado"]) for p in arch] == [(t["id"], "sin_respuesta")]
+    assert api.get("/api/fila", params={"modo": "seguimiento"}).json()["pendientes"] == 0
+    # Si contesta tarde, se le encuentra igual
+    tarde = api.get("/api/prospectos", params={"estado": "contactado,sin_respuesta", "q": "Negocio 1"}).json()
+    assert tarde["total"] == 1
+    # Una nueva búsqueda no lo regresa a la fila
+    api.post("/api/buscar", json={"giro": "restaurantes", "ciudad": "Tuxtepec", "fuente": "google"})
+    assert all(x["id"] != t["id"] for x in api.get("/api/fila").json()["tarjetas"])
+
+
+def test_archivar_a_mano_y_reactivar(api, falso_google):
+    configura(api)
+    api.post("/api/buscar", json={"giro": "restaurantes", "ciudad": "Tuxtepec", "fuente": "google"})
+    t = api.get("/api/fila").json()["tarjetas"][0]
+    api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "whatsapp_enviado"})
+    r = api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "no_contesto"}).json()
+    assert r["estado"] == "sin_respuesta"
+    api.patch(f"/api/prospectos/{t['id']}", json={"estado": "no_interesado"})
+    assert api.get("/api/prospectos").json()["archivados"] == 1
+    r = api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "reactivar"}).json()
+    assert r["estado"] == "nuevo" and r["intentos"] == 0
+    assert api.get("/api/fila").json()["tarjetas"][0]["id"] == t["id"]
+    api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "no_contactar"})
+    assert api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "reactivar"}).status_code == 400
