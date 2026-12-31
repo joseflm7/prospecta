@@ -35,7 +35,7 @@ Herramienta de escritorio para quien vende **páginas web y mejora de perfiles d
 
 ## Uso
 
-**Windows:** descarga `Prospecta.exe` de [Releases](../../releases) y ábrelo. Se abre en tu navegador.
+**Windows:** descarga `Prospecta.exe` de [Releases](../../releases) y ábrelo. Se abre en tu navegador. Cuando sale una versión nueva, el programa te avisa y se actualiza con un clic (comprueba la huella SHA-256 del archivo antes de cambiarlo); tus datos no se tocan.
 
 **Desde el código:**
 
@@ -53,7 +53,7 @@ Tus prospectos, notas y claves se guardan en un archivo de tu computadora (`%LOC
 - **Seguridad local:** solo responde a `127.0.0.1`/`localhost` (protege contra DNS rebinding), exige una cabecera propia en toda modificación (CSRF) y nunca devuelve las claves guardadas a la interfaz.
 - **Trabajos en segundo plano:** envío de correos con pausas aleatorias y búsqueda de correos públicos en las páginas de los negocios, con progreso y botón para detener.
 - **Interfaz:** React 19 + Vite, Chart.js para el embudo.
-- **Pruebas:** 59 pruebas con Google, OpenStreetMap y Cloudflare simulados (`httpx.MockTransport`) y SMTP falso. Corren en GitHub Actions, y otro flujo arma y prueba el `.exe` de Windows con PyInstaller.
+- **Pruebas:** 67 pruebas con Google, OpenStreetMap y Cloudflare simulados (`httpx.MockTransport`) y SMTP falso. Corren en GitHub Actions, y otro flujo arma y prueba el `.exe` de Windows con PyInstaller.
 
 ```bash
 pip install -r requirements-dev.txt
