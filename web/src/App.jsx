@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { get } from './api.js'
+import { get, post } from './api.js'
 import Inicio from './paginas/Inicio.jsx'
 import Buscar from './paginas/Buscar.jsx'
 import Fila from './paginas/Fila.jsx'
@@ -28,6 +28,45 @@ function rutaActual() {
 export function ir(ruta, params) {
   const q = params ? '?' + new URLSearchParams(params).toString() : ''
   window.location.hash = `/${ruta}${q}`
+}
+
+function Actualizacion() {
+  const [info, setInfo] = useState(null)
+  const [estado, setEstado] = useState('')   // '', 'instalando', 'error'
+  const [msj, setMsj] = useState('')
+
+  useEffect(() => { get('/api/actualizacion').then(setInfo).catch(() => {}) }, [])
+
+  async function actualiza() {
+    setEstado('instalando'); setMsj('Descargando la versión nueva…')
+    try {
+      const r = await post('/api/actualizacion/instalar')
+      if (!r.ok) { setEstado(''); setMsj(r.mensaje); return }
+      setMsj(`Instalando la versión ${r.version}. Prospecta se cierra y se vuelve a abrir solo; esta página se recarga cuando esté lista.`)
+      const inicio = Date.now()
+      const espera = setInterval(async () => {
+        try {
+          const s = await get('/api/salud')
+          if (s.version === r.version) { clearInterval(espera); window.location.reload() }
+        } catch { /* todavía se está reiniciando */ }
+        if (Date.now() - inicio > 120000) {
+          clearInterval(espera); setEstado('error')
+          setMsj('Tardó más de lo normal. Abre Prospecta.exe otra vez: ya debería ser la versión nueva.')
+        }
+      }, 2000)
+    } catch (e) { setEstado('error'); setMsj(e.message) }
+  }
+
+  if (!info?.hay && !msj) return null
+  return (
+    <div className="aviso-version" role="status">
+      <span>{msj || <>Hay una versión nueva de Prospecta: <b>v{info.ultima}</b> (tienes la v{info.actual}).</>}</span>
+      {info?.hay && estado !== 'instalando' && (info.puede_instalar
+        ? <button className="btn chico" onClick={actualiza}>{estado === 'error' ? 'Reintentar' : 'Actualizar ahora'}</button>
+        : <a className="btn chico" href={info.pagina} target="_blank" rel="noreferrer">Descargar</a>)}
+      {estado === 'instalando' && <span className="girando" aria-hidden="true" />}
+    </div>
+  )
 }
 
 export default function App() {
@@ -68,6 +107,7 @@ export default function App() {
         <p className="pie-lateral">Tus datos se guardan solo en esta computadora.</p>
       </nav>
       <main className="contenido">
+        <Actualizacion />
         <C params={loc.params} key={pagina.ruta + JSON.stringify(loc.params)} />
       </main>
     </div>
