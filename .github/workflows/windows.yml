@@ -8,7 +8,7 @@ on:
       version:
         description: "Número de versión (por ejemplo v1.0.0)"
         required: true
-        default: "v1.2.0"
+        default: "v1.3.0"
   push:
     tags: ["v*"]
 
