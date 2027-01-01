@@ -113,6 +113,11 @@ def test_si_no_puede_reemplazar_abre_la_nueva(tmp_path, monkeypatch):
 
 
 def test_limpia_la_copia_de_descarga(tmp_path):
-    (tmp_path / "Prospecta-nuevo.exe").write_bytes(b"x")
+    import os
+    copia = tmp_path / "Prospecta-nuevo.exe"
+    copia.write_bytes(b"x")
     A.limpia_sobrantes(tmp_path / "Prospecta.exe")
-    assert not (tmp_path / "Prospecta-nuevo.exe").exists()
+    assert copia.exists()                        # recién descargada: no se toca
+    os.utime(copia, (0, 0))
+    A.limpia_sobrantes(tmp_path / "Prospecta.exe")
+    assert not copia.exists()
