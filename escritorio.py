@@ -58,6 +58,13 @@ def abrir_cuando_este_listo(url: str) -> None:
 
 
 def main() -> None:
+    if len(sys.argv) > 3 and sys.argv[1] == "--reemplaza":      # lo pide la versión anterior al actualizarse
+        from app.actualizacion import desde_argumentos
+        desde_argumentos(sys.argv[2:])
+        return
+    if getattr(sys, "frozen", False):
+        from app.actualizacion import limpia_sobrantes
+        threading.Thread(target=limpia_sobrantes, args=(Path(sys.executable).resolve(),), daemon=True).start()
     datos = carpeta_datos()
     os.environ.setdefault("PROSPECTA_DB", str(datos / "prospecta.sqlite3"))   # antes de importar la app
 
