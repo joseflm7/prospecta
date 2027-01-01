@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import os
 
 import httpx
 import logging
@@ -28,7 +29,7 @@ from .fuentes import GIROS, ErrorFuente, google, osm
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("prospecta")
 WEB = Path(__file__).resolve().parent.parent / "web" / "dist"
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 
 
 @contextlib.asynccontextmanager
@@ -66,7 +67,7 @@ def _no_existe(e: KeyError):
 # ------------------------------------------------------------------ general
 @app.get("/api/salud")
 def salud():
-    return {"ok": True, "version": VERSION}
+    return {"ok": True, "version": VERSION, "pid": os.getpid()}
 
 
 @app.get("/api/giros")

@@ -86,22 +86,37 @@ def descarga(info: dict, destino: Path, transporte: httpx.BaseTransport | None =
     return nuevo
 
 
-def script(pid: int, nombre: str, puerto: int) -> str:
+def script(pid: int, nombre: str, puerto: int, padre: int = 0) -> str:
     """Script de Windows: espera a que se cierre Prospecta, cambia el .exe y lo vuelve a abrir.
 
-    Va en la misma carpeta que el .exe y usa %~dp0 para no escribir la ruta (que puede tener acentos)."""
+    Va en la misma carpeta que el .exe y usa %~dp0 para no escribir la ruta (que puede tener acentos).
+    - Corre sin ventana, y ahí el comando "timeout" falla al instante; por eso las pausas se hacen con "ping".
+    - Prospecta.exe son dos procesos (el que descomprime y el programa); se espera a que terminen los dos,
+      porque mientras el primero siga abierto Windows no deja reemplazar el archivo.
+    - Deja un registro en actualiza-prospecta.log por si algo falla.
+    """
+    espera_padre = ""
+    if padre:
+        espera_padre = (f'tasklist /FI "PID eq {padre}" /FI "IMAGENAME eq {nombre}" 2>NUL | find "{padre}" >NUL\n'
+                        "if not errorlevel 1 (set /a vueltas+=1 & ping -n 2 127.0.0.1 >NUL & "
+                        "if !vueltas! lss 60 goto espera)\n")
     return f"""@echo off
-setlocal
+setlocal EnableDelayedExpansion
 cd /d "%~dp0"
+echo %date% %time% Actualizando Prospecta>> "actualiza-prospecta.log"
+set /a vueltas=0
 :espera
 tasklist /FI "PID eq {pid}" 2>NUL | find "{pid}" >NUL
-if not errorlevel 1 (timeout /t 1 /nobreak >NUL & goto espera)
-set /a intentos=0
+if not errorlevel 1 (set /a vueltas+=1 & ping -n 2 127.0.0.1 >NUL & if !vueltas! lss 60 goto espera)
+{espera_padre}set /a intentos=0
 :cambia
 move /y "Prospecta-nuevo.exe" "{nombre}" >NUL 2>&1
 if errorlevel 1 (
   set /a intentos+=1
-  if %intentos% lss 30 (timeout /t 1 /nobreak >NUL & goto cambia)
+  if !intentos! lss 60 (ping -n 2 127.0.0.1 >NUL & goto cambia)
+  echo %date% %time% No se pudo reemplazar {nombre}: sigue en uso o sin permiso>> "actualiza-prospecta.log"
+) else (
+  echo %date% %time% Listo>> "actualiza-prospecta.log"
 )
 set PROSPECTA_PUERTO={puerto}
 set PROSPECTA_SIN_NAVEGADOR=1
@@ -122,7 +137,7 @@ def instala(info: dict, puerto: int) -> None:
         raise ErrorFuente(f'Cámbiale el nombre al programa a "Prospecta.exe" (ahora se llama "{exe.name}") y vuelve a intentar.')
     descarga(info, exe)
     bat = exe.with_name("actualiza-prospecta.cmd")
-    bat.write_text(script(os.getpid(), exe.name, puerto), encoding="ascii")
+    bat.write_text(script(os.getpid(), exe.name, puerto, os.getppid()), encoding="ascii")
     banderas = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
     subprocess.Popen(["cmd", "/c", str(bat)], creationflags=banderas, close_fds=True)
     threading.Timer(1.0, lambda: os._exit(0)).start()   # deja que la respuesta llegue al navegador
