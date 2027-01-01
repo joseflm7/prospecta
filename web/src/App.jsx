@@ -51,7 +51,7 @@ function Actualizacion() {
         } catch { /* todavía se está reiniciando */ }
         if (Date.now() - inicio > 120000) {
           clearInterval(espera); setEstado('error')
-          setMsj('Tardó más de lo normal. Abre Prospecta.exe otra vez: ya debería ser la versión nueva.')
+          setMsj(`Tardó más de lo normal. Cierra Prospecta y descarga la versión ${r.version} de github.com/joseflm7/prospecta/releases/latest; reemplaza tu Prospecta.exe con ella. Tus datos no se pierden.`)
         }
       }, 2000)
     } catch (e) { setEstado('error'); setMsj(e.message) }
