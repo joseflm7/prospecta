@@ -75,7 +75,7 @@ jobs:
           if ($html.Content -notmatch "Prospecta") { throw "No se sirve la interfaz" }
           if ($pl.Count -lt 3) { throw "No se crearon las plantillas iniciales" }
 
-      - name: Probar la actualización automática (cambio del .exe sin ventana)
+      - name: Probar la actualización automática (la versión nueva reemplaza a la vieja)
         shell: pwsh
         run: |
           $d = Join-Path $env:RUNNER_TEMP "act"
@@ -93,15 +93,17 @@ jobs:
           }
           if (-not $s) { throw "El programa no arrancó" }
           $hijo = $s.pid
-          # Igual que al dar "Actualizar": se escribe el script, se lanza sin ventana y el programa se cierra
-          python -c "import subprocess, sys; from app.actualizacion import script; open(sys.argv[1], 'w', encoding='ascii').write(script(int(sys.argv[2]), 'Prospecta.exe', 8898, int(sys.argv[3]))); subprocess.Popen(['cmd', '/c', sys.argv[1]], creationflags=0x00000008 | 0x00000200 | 0x08000000, close_fds=True)" "$d\actualiza-prospecta.cmd" $hijo $p.Id
+          # Igual que al dar "Actualizar": la versión nueva se abre con --reemplaza y la vieja se cierra
+          Start-Process -FilePath "$d\Prospecta-nuevo.exe" -WindowStyle Hidden -ArgumentList "--reemplaza", "`"$d\Prospecta.exe`"", "8898", "$hijo", "$($p.Id)"
+          Start-Sleep -Seconds 3
           Stop-Process -Id $hijo -Force
           $ok = $false
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Seconds 2
             try {
               $s2 = Invoke-RestMethod http://127.0.0.1:8898/api/salud
-              if ($s2.pid -ne $hijo -and -not (Test-Path "$d\Prospecta-nuevo.exe")) { $ok = $true; break }
+              $log = if (Test-Path "$d\actualiza-prospecta.log") { Get-Content "$d\actualiza-prospecta.log" -Raw } else { "" }
+              if ($s2.pid -ne $hijo -and $log -match "Listo") { $ok = $true; break }
             } catch {}
           }
           if (Test-Path "$d\actualiza-prospecta.log") { Get-Content "$d\actualiza-prospecta.log" }
