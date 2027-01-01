@@ -45,9 +45,9 @@ def test_compara_versiones():
 
 def test_detecta_version_nueva(api, github):
     r = api.get("/api/actualizacion").json()
-    assert r["hay"] is True and r["ultima"] == "9.0.0" and r["actual"] == "1.5.0"
+    assert r["hay"] is True and r["ultima"] == "9.0.0" and r["actual"] == "1.5.1"
     assert r["puede_instalar"] is False          # en pruebas no es el .exe de Windows
-    github["f"] = falso_github(version="v1.5.0")
+    github["f"] = falso_github(version="v1.5.1")
     assert api.get("/api/actualizacion?forzar=true").json()["hay"] is False
 
 
@@ -90,3 +90,8 @@ def test_script_de_windows():
     assert 'cd /d "%~dp0"' in s and 'PID eq 1234' in s
     assert 'move /y "Prospecta-nuevo.exe" "Prospecta.exe"' in s
     assert "PROSPECTA_PUERTO=8830" in s and s.isascii()
+    # Sin ventana, "timeout" falla al instante: las pausas deben ser con ping
+    assert "timeout" not in s and "ping -n 2 127.0.0.1" in s
+    assert "PID eq" in s and "5678" not in s
+    s2 = A.script(1234, "Prospecta.exe", 8830, padre=5678)
+    assert 'PID eq 5678" /FI "IMAGENAME eq Prospecta.exe"' in s2
