@@ -172,6 +172,11 @@ def limpia_sobrantes(exe: Path) -> None:
     sobrante = exe.with_name("Prospecta-nuevo.exe")
     if exe.name == sobrante.name or not sobrante.exists():
         return
+    try:
+        if time.time() - sobrante.stat().st_mtime < 120:      # una descarga reciente no se toca
+            return
+    except OSError:
+        return
     for _ in range(20):
         try:
             sobrante.unlink()
