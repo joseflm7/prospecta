@@ -81,7 +81,6 @@ jobs:
           $d = Join-Path $env:RUNNER_TEMP "act"
           New-Item -ItemType Directory -Force $d | Out-Null
           Copy-Item dist\Prospecta.exe "$d\Prospecta.exe"
-          Copy-Item dist\Prospecta.exe "$d\Prospecta-nuevo.exe"
           $env:PROSPECTA_SIN_NAVEGADOR = "1"
           $env:PROSPECTA_PUERTO = "8898"
           $env:PROSPECTA_DB = "$env:RUNNER_TEMP\act.sqlite3"
@@ -93,6 +92,8 @@ jobs:
           }
           if (-not $s) { throw "El programa no arrancó" }
           $hijo = $s.pid
+          Start-Sleep -Seconds 25          # la limpieza de copias viejas al abrir ya terminó
+          Copy-Item dist\Prospecta.exe "$d\Prospecta-nuevo.exe"     # como si se acabara de descargar
           # Igual que al dar "Actualizar": la versión nueva se abre con --reemplaza y la vieja se cierra
           Start-Process -FilePath "$d\Prospecta-nuevo.exe" -WindowStyle Hidden -ArgumentList "--reemplaza", "`"$d\Prospecta.exe`"", "8898", "$hijo", "$($p.Id)"
           Start-Sleep -Seconds 3
