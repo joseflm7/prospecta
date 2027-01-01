@@ -37,7 +37,7 @@ export default function Ajustes() {
       const datos = Object.fromEntries(campos.map(k => [k, f[k]]))
       for (const s of ['google_clave', 'smtp_clave', 'cf_token']) if (campos.includes(s) && claves[s]) datos[s] = claves[s].trim()
       for (const s of ['google_clave', 'smtp_clave', 'cf_token']) if (datos[s] === undefined || datos[s] === aj[s]) delete datos[s]
-      for (const n of ['limite_whatsapp', 'limite_correos', 'dias_seguimiento', 'smtp_puerto']) if (n in datos) datos[n] = Number(datos[n])
+      for (const n of ['limite_whatsapp', 'limite_correos', 'dias_seguimiento', 'seguimientos', 'smtp_puerto']) if (n in datos) datos[n] = Number(datos[n])
       const a = await put('/api/ajustes', datos)
       setAj(a); setF(a); setClaves({ google_clave: '', smtp_clave: '', cf_token: '' })
       setMsj({ [seccion]: 'Guardado.' })
@@ -126,10 +126,17 @@ export default function Ajustes() {
         <div className="fila">
           <label>Límite de mensajes al día<input type="number" min={1} max={200} value={f.limite_whatsapp} onChange={e => cambia('limite_whatsapp', e.target.value)} />
             <small>Con un número nuevo, empieza con pocos (20–30) y sube poco a poco.</small></label>
-          <label>Días antes del seguimiento<input type="number" min={1} max={60} value={f.dias_seguimiento} onChange={e => cambia('dias_seguimiento', e.target.value)} /></label>
+          <label>Días antes de cada seguimiento<input type="number" min={1} max={60} value={f.dias_seguimiento} onChange={e => cambia('dias_seguimiento', e.target.value)} /></label>
+          <label>Seguimientos a quien no contesta
+            <select value={f.seguimientos} onChange={e => cambia('seguimientos', e.target.value)}>
+              <option value="1">1 (2 mensajes en total)</option>
+              <option value="2">2 (3 mensajes en total, recomendado)</option>
+              <option value="3">3 (4 mensajes en total)</option>
+            </select>
+            <small>Muchas respuestas llegan en el segundo o tercer mensaje. El último usa la plantilla "Último mensaje".</small></label>
         </div>
         <Aviso tipo="ok">{msj.wa}</Aviso><Aviso tipo="error">{msj.wa_error}</Aviso>
-        <div><button className="btn" onClick={() => guarda(['limite_whatsapp', 'dias_seguimiento'], 'wa')}>Guardar</button></div>
+        <div><button className="btn" onClick={() => guarda(['limite_whatsapp', 'dias_seguimiento', 'seguimientos'], 'wa')}>Guardar</button></div>
       </div>
 
       <div className="tarjeta form">

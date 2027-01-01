@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ARCHIVADOS, ESTADOS, abreWhatsapp, fechaHora, get, patch, post, telLindo } from '../api.js'
-import { Aviso, Cargando, Estado, Faltantes, Puntaje } from '../comunes.jsx'
+import { Aviso, Cargando, Estado, Faltantes, Probabilidad, Puntaje } from '../comunes.jsx'
 
 const ACTIVIDAD = {
   whatsapp_enviado: 'WhatsApp enviado', correo_enviado: 'Correo enviado', correo_error: 'Error de correo',
@@ -47,6 +47,10 @@ function Detalle({ id, alCambiar, alCerrar }) {
             <Puntaje n={p.puntaje} />
             <Estado e={p.estado} />
           </div>
+          <p><Probabilidad nivel={p.nivel_prob} prob={p.prob} motivos={p.motivos_prob} /></p>
+          {p.motivos_prob?.length > 0 && (
+            <small className="tenue bloque">{p.motivos_prob.map(m => `${m.factor}: ${m.valor} (${m.sube ? 'te contestan más' : 'te contestan menos'})`).join(' · ')}</small>
+          )}
           <Faltantes lista={p.faltantes} />
           <dl className="datos">
             <dt>Teléfono</dt><dd>{p.telefono ? telLindo(p.telefono) : (p.telefono_original || 'Sin teléfono')}</dd>
@@ -140,7 +144,7 @@ export default function Prospectos({ params }) {
                 onClick={() => { cambia('vista', 'archivados'); cambia('estado', '') }}>
           Archivados{datos?.archivados ? ` (${datos.archivados})` : ''}</button>
       </div>
-      {filtro.vista === 'archivados' && <p className="nota">Aquí quedan los que no les interesó, no contestaron después de 2 mensajes, no tienen WhatsApp o pidieron no ser contactados. Ya no aparecen en la fila ni en tus búsquedas.</p>}
+      {filtro.vista === 'archivados' && <p className="nota">Aquí quedan los que no les interesó, no contestaron después de todos sus mensajes, no tienen WhatsApp o pidieron no ser contactados. Ya no aparecen en la fila ni en tus búsquedas.</p>}
       <div className="filtros">
         <input type="search" placeholder="Buscar por nombre, giro, teléfono o nota" value={filtro.q} onChange={e => cambia('q', e.target.value)} aria-label="Buscar" />
         <select value={filtro.estado} onChange={e => cambia('estado', e.target.value)} aria-label="Estado">
@@ -160,6 +164,7 @@ export default function Prospectos({ params }) {
         </select>
         <select value={filtro.orden} onChange={e => cambia('orden', e.target.value)} aria-label="Orden">
           <option value="puntaje">Más oportunidad primero</option>
+          <option value="probable">Más probable que conteste</option>
           <option value="nombre">Por nombre</option>
           <option value="reciente">Cambiados recientemente</option>
           <option value="contacto">Contactados recientemente</option>
@@ -173,15 +178,16 @@ export default function Prospectos({ params }) {
           <p className="nota">{total} negocios</p>
           <div className="tabla-envoltura">
             <table className="tabla">
-              <thead><tr><th>Negocio</th><th>Le falta</th><th>Teléfono</th><th>Estado</th><th className="num">Puntaje</th></tr></thead>
+              <thead><tr><th>Negocio</th><th>Le falta</th><th>Teléfono</th><th>Estado</th><th>Prob. de respuesta</th><th className="num">Puntaje</th></tr></thead>
               <tbody>
                 {datos.prospectos.map(p => (
                   <tr key={p.id} className={abierto === p.id ? 'sel' : ''} onClick={() => setAbierto(p.id)} tabIndex={0}
                       onKeyDown={e => { if (e.key === 'Enter') setAbierto(p.id) }}>
-                    <td><strong>{p.nombre}</strong><small className="bloque">{p.giro}</small></td>
+                    <td><strong>{p.nombre}</strong><small className="bloque">{p.giro}{p.ciudad ? ` · ${p.ciudad}` : ''}</small></td>
                     <td><Faltantes lista={p.faltantes} max={2} /></td>
                     <td className="sin-corte">{telLindo(p.telefono) || <span className="tenue">—</span>}{p.correo && <small className="bloque">{p.correo}</small>}</td>
                     <td><Estado e={p.estado} /></td>
+                    <td><Probabilidad nivel={p.nivel_prob} prob={p.prob} corto /></td>
                     <td className="num"><Puntaje n={p.puntaje} /></td>
                   </tr>
                 ))}

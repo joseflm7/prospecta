@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { get, post } from '../api.js'
 import { Aviso, Cargando } from '../comunes.jsx'
 
-const TIPO = { correos: 'Enviando correos', sitios: 'Buscando correos en páginas web' }
+const TIPO = { busqueda: 'Búsqueda en varias ciudades', correos: 'Enviando correos', sitios: 'Buscando correos en páginas web' }
 
 export default function Correos() {
   const [d, setD] = useState(null)

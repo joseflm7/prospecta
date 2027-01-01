@@ -8,6 +8,64 @@ Chart.register(BarElement, CategoryScale, LinearScale, Tooltip)
 
 const FUENTE = { google: 'Google', osm: 'OpenStreetMap' }
 
+function TablaTasa({ titulo, filas, max = 8, minimo = 2 }) {
+  if (!filas || filas.length < minimo) return null   // una sola fila no compara nada
+  const mejor = filas[0]
+  return (
+    <div>
+      <h3>{titulo}</h3>
+      <table>
+        <thead><tr><th>{titulo}</th><th className="num">Contactados</th><th className="num">Contestaron</th><th className="num">Interesados</th></tr></thead>
+        <tbody>
+          {filas.slice(0, max).map(g => (
+            <tr key={g.nombre} className={g === mejor && g.interesados > 0 ? 'destaca' : ''}>
+              <td>{g.nombre}</td>
+              <td className="num">{g.contactados}</td>
+              <td className="num">{g.respondieron} ({g.tasa}%)</td>
+              <td className="num">{g.interesados}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function QueFunciona() {
+  const [a, setA] = useState(null)
+  useEffect(() => { get('/api/aprendizaje').then(setA).catch(() => {}) }, [])
+  if (!a || a.contactados === 0) return null
+  const porCiudad = a.ciudades.length > 1
+  const porPlantilla = a.plantillas.length > 1
+  return (
+    <div className="tarjeta aprende">
+      <h2>Qué te está funcionando</h2>
+      <p className="nota">
+        De {a.contactados} negocios contactados, {a.respondieron} contestaron ({a.tasa}%) y {a.interesados} se interesaron.
+        {!a.confiable && ' Con menos de 15 contactos estos números todavía cambian mucho.'}
+        {' '}La fila pone primero a los negocios que se parecen a los que sí te contestan.
+      </p>
+      {a.sugerencias.map(s => (
+        <div key={s.grupo} className="sugerencia">
+          <strong>Te contestan bien los de "{s.porque}".</strong> Prueba con giros parecidos que todavía no buscas:
+          <div className="regiones">
+            {s.giros.map(g => <span key={g} className="chip">{g}</span>)}
+          </div>
+          <a className="btn chico" href={`#/buscar?giros=${encodeURIComponent(s.giros.join(','))}`}>Buscarlos en varias ciudades</a>
+        </div>
+      ))}
+      <div className="dos">
+        <TablaTasa titulo="Giro" filas={a.giros} minimo={1} />
+        <div>
+          {porCiudad && <TablaTasa titulo="Ciudad" filas={a.ciudades} max={5} />}
+          <TablaTasa titulo="Página web" filas={a.web} max={3} />
+          {porPlantilla && <TablaTasa titulo="Mensaje" filas={a.plantillas} max={5} />}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function Inicio() {
   const [r, setR] = useState(null)
   const [aj, setAj] = useState(null)
@@ -40,7 +98,7 @@ export default function Inicio() {
         </a>
         <a className="kpi" href="#/fila?modo=seguimiento">
           <span className="n">{r.por_dar_seguimiento}</span><span>por dar seguimiento</span>
-          <small>No contestaron al primer mensaje</small>
+          <small>No han contestado; toca volver a escribirles</small>
         </a>
         {r.contestaron_sin_video > 0 && (
           <a className="kpi destacado" href="#/fila?modo=respuesta">
@@ -70,6 +128,7 @@ export default function Inicio() {
           <ul>{pr.alertas.slice(0, 5).map((a, i) => <li key={i}><a href={`#/proyectos?id=${a.proyecto_id}`}>{a.cliente}</a>: {a.texto}</li>)}</ul>
         </div>
       )}
+      <QueFunciona />
       <div className="dos">
         <div className="tarjeta">
           <h2>Tu embudo</h2>
