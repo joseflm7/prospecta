@@ -1,15 +1,16 @@
 """Actualización automática de Prospecta.exe desde GitHub Releases.
 
 1. Al abrir, la interfaz pregunta si hay versión nueva (se consulta GitHub como mucho cada 6 horas).
-2. Si tú das clic en "Actualizar", se descarga el .exe nuevo, se comprueba su huella SHA-256
-   (publicada junto al .exe) y un pequeño script espera a que el programa se cierre, cambia el
-   archivo y lo vuelve a abrir en el mismo puerto. Tus datos no se tocan: viven en otra carpeta.
+2. Si tú das clic en "Actualizar", se descarga el .exe nuevo y se comprueba su huella SHA-256
+   (publicada junto al .exe). Luego se abre la versión nueva con "--reemplaza": espera a que la vieja se
+   cierre, se copia encima de ella y la vuelve a abrir en el mismo puerto. Tus datos no se tocan.
 """
 from __future__ import annotations
 
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -86,47 +87,101 @@ def descarga(info: dict, destino: Path, transporte: httpx.BaseTransport | None =
     return nuevo
 
 
-def script(pid: int, nombre: str, puerto: int, padre: int = 0) -> str:
-    """Script de Windows: espera a que se cierre Prospecta, cambia el .exe y lo vuelve a abrir.
+# ------------------------------------------------------------------ cambio del programa
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+CREATE_NEW_CONSOLE = 0x00000010
+CREATE_NO_WINDOW = 0x08000000
 
-    Va en la misma carpeta que el .exe y usa %~dp0 para no escribir la ruta (que puede tener acentos).
-    - Corre sin ventana, y ahí el comando "timeout" falla al instante; por eso las pausas se hacen con "ping".
-    - Prospecta.exe son dos procesos (el que descomprime y el programa); se espera a que terminen los dos,
-      porque mientras el primero siga abierto Windows no deja reemplazar el archivo.
-    - Deja un registro en actualiza-prospecta.log por si algo falla.
+
+def entorno_limpio(**extra: str) -> dict:
+    """Variables para abrir OTRO Prospecta.exe desde este.
+
+    PyInstaller deja variables que harían que el programa nuevo crea ser parte de este (y use su carpeta
+    temporal, que desaparece al cerrarse). PYINSTALLER_RESET_ENVIRONMENT le pide arrancar desde cero.
     """
-    espera_padre = ""
-    if padre:
-        espera_padre = (f'tasklist /FI "PID eq {padre}" /FI "IMAGENAME eq {nombre}" 2>NUL | find "{padre}" >NUL\n'
-                        "if not errorlevel 1 (set /a vueltas+=1 & ping -n 2 127.0.0.1 >NUL & "
-                        "if !vueltas! lss 60 goto espera)\n")
-    return f"""@echo off
-setlocal EnableDelayedExpansion
-cd /d "%~dp0"
-echo %date% %time% Actualizando Prospecta>> "actualiza-prospecta.log"
-set /a vueltas=0
-:espera
-tasklist /FI "PID eq {pid}" 2>NUL | find "{pid}" >NUL
-if not errorlevel 1 (set /a vueltas+=1 & ping -n 2 127.0.0.1 >NUL & if !vueltas! lss 60 goto espera)
-{espera_padre}set /a intentos=0
-:cambia
-move /y "Prospecta-nuevo.exe" "{nombre}" >NUL 2>&1
-if errorlevel 1 (
-  set /a intentos+=1
-  if !intentos! lss 60 (ping -n 2 127.0.0.1 >NUL & goto cambia)
-  echo %date% %time% No se pudo reemplazar {nombre}: sigue en uso o sin permiso>> "actualiza-prospecta.log"
-) else (
-  echo %date% %time% Listo>> "actualiza-prospecta.log"
-)
-set PROSPECTA_PUERTO={puerto}
-set PROSPECTA_SIN_NAVEGADOR=1
-start "" "{nombre}"
-del "%~f0"
-"""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("_PYI") and k not in ("_MEIPASS2", "_MEIPASS")}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    env.update(extra)
+    return env
+
+
+def espera_que_terminen(pids: list[int], segundos: float = 90) -> bool:
+    """Espera a que se cierren esos procesos (Windows). True si todos terminaron."""
+    if sys.platform != "win32":
+        return True
+    import ctypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = ctypes.c_void_p
+    limite = time.time() + segundos
+    for pid in pids:
+        if not pid:
+            continue
+        h = k32.OpenProcess(0x00100000, False, pid)          # SYNCHRONIZE
+        if not h:
+            continue                                         # ya no existe
+        try:
+            restante = max(0, int((limite - time.time()) * 1000))
+            if k32.WaitForSingleObject(ctypes.c_void_p(h), restante) != 0:
+                return False
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(h))
+    return True
+
+
+def _anota(carpeta: Path, texto: str) -> None:
+    try:
+        with open(carpeta / "actualiza-prospecta.log", "a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {texto}\n")
+    except OSError:
+        pass
+
+
+def reemplaza(nuevo: Path, viejo: Path, pids: list[int], puerto: int) -> Path:
+    """Lo corre el programa NUEVO (Prospecta-nuevo.exe --reemplaza ...): espera a que el viejo se cierre,
+    se copia encima de él y lo abre. Devuelve el programa que quedó abierto."""
+    carpeta = viejo.parent
+    _anota(carpeta, f"Actualizando {viejo.name}")
+    if not espera_que_terminen(pids):
+        _anota(carpeta, "El programa anterior no se cerró a tiempo")
+    abrir = nuevo
+    for _ in range(60):
+        try:
+            shutil.copyfile(nuevo, viejo)
+            abrir = viejo
+            _anota(carpeta, "Listo")
+            break
+        except OSError as e:
+            ultimo = e
+            time.sleep(1)
+    else:
+        _anota(carpeta, f"No se pudo reemplazar {viejo.name} ({ultimo}); se abre la versión nueva desde {nuevo.name}")
+    subprocess.Popen([str(abrir)], cwd=str(carpeta), close_fds=True,
+                     creationflags=(CREATE_NEW_CONSOLE | CREATE_NEW_PROCESS_GROUP) if sys.platform == "win32" else 0,
+                     env=entorno_limpio(PROSPECTA_PUERTO=str(puerto), PROSPECTA_SIN_NAVEGADOR="1"))
+    return abrir
+
+
+def desde_argumentos(args: list[str]) -> None:
+    """Prospecta-nuevo.exe --reemplaza <ruta del viejo> <puerto> <pid> [<pid> ...]"""
+    viejo, puerto, pids = Path(args[0]), int(args[1]), [int(x) for x in args[2:]]
+    reemplaza(Path(sys.executable).resolve(), viejo, pids, puerto)
+
+
+def limpia_sobrantes(exe: Path) -> None:
+    """Al abrir la versión nueva, borra la copia de descarga que ya no se usa."""
+    sobrante = exe.with_name("Prospecta-nuevo.exe")
+    if exe.name == sobrante.name or not sobrante.exists():
+        return
+    for _ in range(20):
+        try:
+            sobrante.unlink()
+            return
+        except OSError:
+            time.sleep(1)
 
 
 def instala(info: dict, puerto: int) -> None:
-    """Descarga, deja listo el cambio y cierra este proceso. Solo en el .exe de Windows."""
+    """Descarga, abre la versión nueva para que reemplace a esta y cierra este proceso. Solo en el .exe de Windows."""
     if not puede_instalar():
         raise ErrorFuente("La actualización automática solo funciona en Prospecta.exe para Windows.")
     exe = Path(sys.executable).resolve()
@@ -135,9 +190,9 @@ def instala(info: dict, puerto: int) -> None:
                           "Mueve Prospecta.exe a tu carpeta de Descargas o Documentos.")
     if not re.fullmatch(r"[\w .()\-]+\.exe", exe.name, re.ASCII):
         raise ErrorFuente(f'Cámbiale el nombre al programa a "Prospecta.exe" (ahora se llama "{exe.name}") y vuelve a intentar.')
-    descarga(info, exe)
-    bat = exe.with_name("actualiza-prospecta.cmd")
-    bat.write_text(script(os.getpid(), exe.name, puerto, os.getppid()), encoding="ascii")
-    banderas = 0x00000008 | 0x00000200 | 0x08000000   # DETACHED_PROCESS | NEW_PROCESS_GROUP | NO_WINDOW
-    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=banderas, close_fds=True)
+    nuevo = descarga(info, exe)
+    # Este programa son dos procesos (el que descomprime y Python): el nuevo espera a que terminen los dos
+    subprocess.Popen([str(nuevo), "--reemplaza", str(exe), str(puerto), str(os.getpid()), str(os.getppid())],
+                     cwd=str(exe.parent), close_fds=True, creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
+                     env=entorno_limpio())
     threading.Timer(1.0, lambda: os._exit(0)).start()   # deja que la respuesta llegue al navegador
