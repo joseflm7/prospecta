@@ -229,3 +229,25 @@ progress { width: 100%; height: .6rem; accent-color: var(--marca-2); }
 .girando { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #b9ddd5; border-top-color: var(--marca-2); animation: gira .8s linear infinite; }
 @keyframes gira { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .girando { animation-duration: 3s; } }
+
+/* v1.5: probabilidad de respuesta, ronda y aprendizaje */
+.prob { display: inline-block; font-size: .78rem; padding: .14rem .55rem; border-radius: 99px; border: 1px solid; white-space: nowrap; }
+.prob.p-alta { background: #e3f5ea; border-color: #9fd8b3; color: #0f4d2a; }
+.prob.p-media { background: #eef1ef; border-color: #d9dfdc; color: var(--tinta-2); }
+.prob.p-baja { background: #fbeee9; border-color: #efc3b3; color: #7a2e12; }
+.prob.p-sin { background: transparent; border-color: #e1e6e3; color: var(--tinta-3); }
+.meta-dia { height: 8px; background: #e7ebe9; border-radius: 99px; overflow: hidden; margin: .2rem 0 .8rem; }
+.meta-dia > span { display: block; height: 100%; background: var(--marca); border-radius: 99px; transition: width .3s; }
+.atajos { color: var(--tinta-3); font-size: .82rem; margin-top: .6rem; }
+.atajos kbd { font-family: ui-monospace, monospace; font-size: .78rem; background: #f4f6f5; border: 1px solid #d9dfdc; border-bottom-width: 2px;
+  border-radius: 5px; padding: 0 .35rem; color: var(--tinta-2); }
+.pestanas button { padding: .42rem .9rem; border-radius: 8px; border: 0; background: transparent; color: var(--tinta-2); font-weight: 600; font-size: .92rem; cursor: pointer; }
+.barra-progreso { height: 10px; background: #e7ebe9; border-radius: 99px; overflow: hidden; margin: .6rem 0; }
+.barra-progreso > span { display: block; height: 100%; background: var(--marca); transition: width .4s; }
+.regiones { display: flex; flex-wrap: wrap; gap: .4rem; margin: .3rem 0 .2rem; }
+.aprende table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.aprende th { text-align: left; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--tinta-3); padding: .35rem .4rem; border-bottom: 1px solid var(--linea); }
+.aprende td { padding: .4rem; border-bottom: 1px solid var(--linea); }
+.aprende td.num, .aprende th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.aprende tr.destaca td { background: #f2f8f6; }
+.sugerencia { border-left: 0; background: #f7f4ea; border-radius: 10px; padding: .7rem .9rem; margin-top: .6rem; }

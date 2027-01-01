@@ -27,3 +27,21 @@ export function Aviso({ tipo = '', children }) {
 export function Cargando() {
   return <p className="cargando">Cargando…</p>
 }
+
+const NIVEL = {
+  alta: { texto: 'Alta', clase: 'p-alta', ayuda: 'Se parece a los negocios que más te contestan' },
+  media: { texto: 'Media', clase: 'p-media', ayuda: 'Se parece a tu promedio de respuesta' },
+  baja: { texto: 'Baja', clase: 'p-baja', ayuda: 'Se parece a los negocios que casi no te contestan' },
+  'sin datos': { texto: 'Aún sin datos', clase: 'p-sin', ayuda: 'Se calcula cuando hayas contactado al menos 15 negocios' },
+}
+
+export function Probabilidad({ nivel, prob, motivos = [], corto = false }) {
+  const d = NIVEL[nivel] || NIVEL['sin datos']
+  const pct = nivel && nivel !== 'sin datos' && prob != null ? ` · ${Math.round(prob * 100)}%` : ''
+  const porque = motivos.map(m => `${m.factor} "${m.valor}" ${m.sube ? 'sube' : 'baja'}`).join('; ')
+  return (
+    <span className={`prob ${d.clase}`} title={`${d.ayuda}${porque ? `. ${porque}.` : '.'}`}>
+      {corto ? d.texto : <>Prob. de respuesta: <strong>{d.texto}{pct}</strong></>}
+    </span>
+  )
+}
