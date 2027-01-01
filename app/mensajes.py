@@ -52,16 +52,21 @@ RESPUESTA = ("¡Gracias por contestar! Le comparto el video de 1 minuto donde le
              "Si le interesa, con gusto reviso el perfil de {nombre} sin costo y le digo exactamente qué le mejoraría. "
              "¿Le parece bien?")
 
+ULTIMO_NOMBRE = "Último mensaje"
+ULTIMO = ("{saludo}. Le escribo por última vez para no quitarle más tiempo. Si más adelante quiere que más clientes "
+          "encuentren a {nombre} en Google, con gusto le ayudo; solo respóndame este mensaje. ¡Que le vaya muy bien!")
+
 INICIALES = [
     ("whatsapp", "Directo", "", DIRECTO),
     ("whatsapp", "Breve", "", BREVE),
     ("seguimiento", "Seguimiento", "",
      "{saludo}, le escribo de nuevo por si no vio mi mensaje. Con gusto le muestro sin costo cómo podría verse su "
      "perfil de Google y su página web. Si no le interesa, no se preocupe: ya no le vuelvo a escribir."),
+    ("seguimiento", ULTIMO_NOMBRE, "", ULTIMO),
     ("respuesta", "Video y propuesta", "", RESPUESTA),
     ("correo", "Correo de presentación", "Una idea para {nombre}", CORREO),
 ]
-VERSION_PLANTILLAS = 2
+VERSION_PLANTILLAS = 3
 
 
 def siembra_plantillas(c: Con) -> None:
@@ -70,7 +75,8 @@ def siembra_plantillas(c: Con) -> None:
     Solo se actualizan las plantillas que siguen exactamente como venían de fábrica: lo que tú editaste no se toca.
     """
     version = int(c.valor("SELECT valor FROM ajustes WHERE clave = 'plantillas_version'") or 0)
-    if not c.valor("SELECT COUNT(*) FROM plantillas"):
+    nueva = not c.valor("SELECT COUNT(*) FROM plantillas")
+    if nueva:
         for i, (canal, nombre, asunto, cuerpo) in enumerate(INICIALES):
             c.ejecuta("INSERT INTO plantillas (id, canal, nombre, asunto, cuerpo, activa, orden) VALUES (?, ?, ?, ?, ?, 1, ?)",
                       (nuevo_id(), canal, nombre, asunto, cuerpo, i))
@@ -80,6 +86,10 @@ def siembra_plantillas(c: Con) -> None:
         if not c.valor("SELECT COUNT(*) FROM plantillas WHERE canal = 'respuesta'"):
             c.ejecuta("INSERT INTO plantillas (id, canal, nombre, asunto, cuerpo, activa, orden) VALUES (?, 'respuesta', "
                       "'Video y propuesta', '', ?, 1, 3)", (nuevo_id(), RESPUESTA))
+    if not nueva and version < 3 and not c.valor("SELECT COUNT(*) FROM plantillas WHERE canal = 'seguimiento' AND nombre = ?",
+                                                (ULTIMO_NOMBRE,)):
+        c.ejecuta("INSERT INTO plantillas (id, canal, nombre, asunto, cuerpo, activa, orden) VALUES (?, 'seguimiento', ?, '', "
+                  "?, 1, 2)", (nuevo_id(), ULTIMO_NOMBRE, ULTIMO))
     if version < VERSION_PLANTILLAS:
         c.ejecuta("INSERT INTO ajustes (clave, valor) VALUES ('plantillas_version', ?) ON CONFLICT (clave) DO UPDATE "
                   "SET valor = excluded.valor", (str(VERSION_PLANTILLAS),))
@@ -134,8 +144,22 @@ def elige(plantillas: list[dict], prospecto_id: str) -> dict | None:
     return activas[i]
 
 
+def es_ultimo(pl: dict) -> bool:
+    return pl["nombre"].strip().lower().startswith("último") or pl["nombre"].strip().lower().startswith("ultimo")
+
+
 def arma(c: Con, p: dict, aj: dict, canal: str, momento: dt.datetime | None = None) -> dict:
     plantillas = c.todos("SELECT * FROM plantillas WHERE canal = ? ORDER BY orden, nombre", (canal,))
+    if canal == "seguimiento":
+        # El último seguimiento usa la plantilla "Último mensaje"; los anteriores, las demás
+        from .prospectos import max_intentos
+        ultimo = (p.get("intentos") or 0) >= max_intentos(aj) - 1
+        ultimas = [x for x in plantillas if es_ultimo(x) and x["activa"]]
+        otras = [x for x in plantillas if not es_ultimo(x) and x["activa"]]
+        if ultimo and ultimas:
+            plantillas = ultimas
+        elif otras:
+            plantillas = otras
     pl = elige(plantillas, p["id"])
     if not pl:
         return {"plantilla": None, "asunto": "", "texto": ""}

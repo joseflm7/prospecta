@@ -209,8 +209,10 @@ class BaseDatos:
         finally:
             crudo.close()
         from .mensajes import siembra_plantillas   # plantillas iniciales si la base es nueva
+        from .prospectos import recupera_para_seguimiento
         with self.tx() as c:
             siembra_plantillas(c)
+            recupera_para_seguimiento(c)
 
 
 def _migra(crudo: sqlite3.Connection) -> None:
@@ -283,6 +285,7 @@ PREDETERMINADOS = {
     "limite_whatsapp": "30",
     "limite_correos": "40",
     "dias_seguimiento": "4",
+    "seguimientos": "2",
     "smtp_host": "smtp.gmail.com",
     "smtp_puerto": "587",
     "smtp_usuario": "",

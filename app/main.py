@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 import datetime as dt
 
-from . import actualizacion, correos, estadisticas, mensajes
+from . import actualizacion, correos, estadisticas, mensajes, probabilidad, varias
 from . import proyectos as PR
 from . import prospectos as P
 from .analisis import telefono_mx
@@ -28,7 +28,7 @@ from .fuentes import GIROS, ErrorFuente, google, osm
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("prospecta")
 WEB = Path(__file__).resolve().parent.parent / "web" / "dist"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 
 @contextlib.asynccontextmanager
@@ -71,7 +71,8 @@ def salud():
 
 @app.get("/api/giros")
 def giros():
-    return {"giros": GIROS, "variables": mensajes.VARIABLES}
+    return {"giros": GIROS, "variables": mensajes.VARIABLES, "regiones": varias.REGIONES,
+            "grupos": probabilidad.GRUPOS}
 
 
 # ------------------------------------------------------------------ ajustes
@@ -95,6 +96,7 @@ class Ajustes(BaseModel):
     limite_whatsapp: int | None = Field(None, ge=1, le=200)
     limite_correos: int | None = Field(None, ge=1, le=300)
     dias_seguimiento: int | None = Field(None, ge=1, le=60)
+    seguimientos: int | None = Field(None, ge=1, le=3)
     smtp_host: str | None = Field(None, max_length=120)
     smtp_puerto: int | None = Field(None, ge=1, le=65535)
     smtp_usuario: str | None = Field(None, max_length=120)
@@ -117,6 +119,8 @@ def guarda_ajustes(datos: Ajustes):
         for k, v in datos.model_dump(exclude_none=True).items():
             if k in PREDETERMINADOS:
                 guarda_ajuste(c, k, str(v).strip())
+        if datos.seguimientos is not None:
+            P.recupera_para_seguimiento(c)
         return _publicos(ajustes(c))
 
 
@@ -219,6 +223,60 @@ def buscar(b: Busqueda):
         return P.guarda_busqueda(c, giro, ciudad, b.fuente, negocios, usadas)
 
 
+class Varias(BaseModel):
+    giros: list[str] | str
+    ciudades: list[str] | str
+    fuente: Literal["google", "osm"]
+    paginas: int = Field(3, ge=1, le=3)
+
+
+@app.post("/api/buscar-varios")
+def buscar_varios(b: Varias):
+    """Varios giros en varias ciudades, en segundo plano. El avance se consulta en /api/trabajo."""
+    giros_, ciudades = varias.lista(b.giros), varias.lista(b.ciudades)
+    if not giros_ or not ciudades:
+        raise HTTPException(422, "Escribe al menos un giro y una ciudad.")
+    if any(len(x) > 120 for x in giros_ + ciudades):
+        raise HTTPException(422, "Algún giro o ciudad es demasiado largo.")
+    combos = varias.combinaciones(giros_, ciudades)
+    if len(combos) > varias.MAXIMO:
+        raise HTTPException(422, f"Son {len(combos)} búsquedas; el máximo por tanda es {varias.MAXIMO}. "
+                                 "Quita algunos giros o ciudades.")
+    with bd().tx(escritura=False) as c:
+        aj = ajustes(c)
+        google_hoy = c.valor("SELECT COALESCE(SUM(solicitudes), 0) FROM busquedas WHERE fuente = 'google' "
+                             "AND creada >= ?", (hoy(),)) or 0
+    if b.fuente == "google":
+        if not aj.get("google_clave"):
+            raise HTTPException(400, "Falta tu clave de Google. Escríbela en Ajustes o usa OpenStreetMap.")
+        if aj.get("google_tipo") == "demo" and google_hoy + len(combos) > 100:
+            raise HTTPException(400, f"Con la clave demo te quedan {max(0, 100 - google_hoy)} consultas hoy y esta tanda "
+                                     f"necesita al menos {len(combos)}. Quita giros o ciudades, o usa OpenStreetMap.")
+        paginas = 1 if aj.get("google_tipo") == "demo" and len(combos) > 1 else b.paginas
+    else:
+        paginas = 1
+    try:
+        correos.trabajo.inicia("busqueda", len(combos), varias.corre, bd(), combos, b.fuente, paginas)
+    except RuntimeError as e:
+        raise HTTPException(409, "Ya hay otra tarea en curso (búsqueda o correos). Espera a que termine.") from e
+    with bd().tx() as c:
+        if not aj.get("ciudad"):
+            guarda_ajuste(c, "ciudad", ciudades[0])
+    return {**correos.trabajo.estado, "paginas": paginas}
+
+
+@app.get("/api/trabajo")
+def trabajo():
+    return correos.trabajo.estado
+
+
+@app.get("/api/aprendizaje")
+def aprendizaje():
+    """Qué giros, ciudades, tamaños y mensajes te contestan más."""
+    with bd().tx(escritura=False) as c:
+        return probabilidad.aprendizaje(c)
+
+
 @app.get("/api/busquedas")
 def busquedas():
     with bd().tx(escritura=False) as c:
@@ -279,13 +337,14 @@ def cambia(pid: str, d: Cambio):
 class Accion(BaseModel):
     accion: Literal["whatsapp_enviado", "sin_whatsapp", "saltar", "no_contactar", "respuesta_enviada", "no_contesto",
                     "reactivar"]
+    plantilla: str = Field("", max_length=60)
 
 
 @app.post("/api/prospectos/{pid}/accion")
 def accion(pid: str, a: Accion):
     with bd().tx() as c:
         try:
-            return P.accion(c, pid, a.accion)
+            return P.accion(c, pid, a.accion, a.plantilla.strip())
         except KeyError as e:
             _no_existe(e)
         except ValueError as e:
@@ -293,10 +352,11 @@ def accion(pid: str, a: Accion):
 
 
 @app.get("/api/fila")
-def fila(modo: Literal["nuevos", "seguimiento", "respuesta"] = "nuevos", busqueda: str = "", puntaje_min: int = 0):
+def fila(modo: Literal["nuevos", "seguimiento", "respuesta", "ronda"] = "nuevos", busqueda: str = "",
+         puntaje_min: int = 0, orden: Literal["probable", "puntaje"] = "probable"):
     with bd().tx() as c:
         P.archiva_sin_respuesta(c)
-        return P.fila(c, modo, busqueda, puntaje_min, cuantos=1)
+        return P.fila(c, modo, busqueda, puntaje_min, cuantos=1, orden=orden)
 
 
 # ------------------------------------------------------------------ plantillas

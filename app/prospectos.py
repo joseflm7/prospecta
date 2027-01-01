@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 
-from . import mensajes
+from . import mensajes, probabilidad
 from .analisis import analiza, enlace_whatsapp, telefono_mx
 from .db import Con, ahora, ajustes, hoy, nuevo_id
 
@@ -87,59 +87,110 @@ def _limite_seguimiento(aj: dict) -> str:
     return (dt.date.fromisoformat(hoy()) - dt.timedelta(days=dias)).isoformat() + "T23:59:59"
 
 
+def max_intentos(aj: dict) -> int:
+    """Primer mensaje más los seguimientos (1 a 3)."""
+    try:
+        seg = int(aj.get("seguimientos") or 2)
+    except ValueError:
+        seg = 2
+    return 1 + max(1, min(3, seg))
+
+
+AUTO_ARCHIVO = "No contestó después de "
+
+
 def archiva_sin_respuesta(c: Con) -> int:
-    """Los que no contestaron después del primer mensaje y del seguimiento pasan a "No contestó"."""
+    """Los que no contestaron después del primer mensaje y de todos los seguimientos pasan a "No contestó"."""
     aj = ajustes(c)
-    ids = [f["id"] for f in c.todos("SELECT id FROM prospectos WHERE estado = 'contactado' AND intentos >= 2 "
-                                    "AND ultimo_contacto <= ?", (_limite_seguimiento(aj),))]
+    tope = max_intentos(aj)
+    ids = [f["id"] for f in c.todos("SELECT id FROM prospectos WHERE estado = 'contactado' AND intentos >= ? "
+                                    "AND ultimo_contacto <= ?", (tope, _limite_seguimiento(aj)))]
     momento = ahora()
     for pid in ids:
         c.ejecuta("UPDATE prospectos SET estado = 'sin_respuesta', actualizado = ? WHERE id = ?", (momento, pid))
-        registra(c, pid, "estado", "No contestó después de 2 mensajes")
+        registra(c, pid, "estado", f"{AUTO_ARCHIVO}{tope} mensajes")
     return len(ids)
 
 
-def fila(c: Con, modo: str = "nuevos", busqueda_id: str = "", puntaje_min: int = 0, cuantos: int = 1) -> dict:
-    aj = ajustes(c)
+def recupera_para_seguimiento(c: Con) -> int:
+    """Regresa a la fila de seguimiento a los que se archivaron solos antes de tener todos sus seguimientos.
+
+    Solo toca a los que archivó Prospecta (no a los que tú archivaste) y que no cambiaron de estado después.
+    """
+    tope = max_intentos(ajustes(c))
+    n = 0
+    for f in c.todos("SELECT id FROM prospectos WHERE estado = 'sin_respuesta' AND intentos < ? AND telefono <> ''",
+                     (tope,)):
+        ult = c.uno("SELECT detalle FROM actividad WHERE prospecto_id = ? AND tipo = 'estado' ORDER BY creada DESC, "
+                    "rowid DESC LIMIT 1", (f["id"],))
+        if ult and ult["detalle"].startswith(AUTO_ARCHIVO):
+            c.ejecuta("UPDATE prospectos SET estado = 'contactado', actualizado = ? WHERE id = ?", (ahora(), f["id"]))
+            registra(c, f["id"], "estado", "Regresó a seguimiento: ahora se manda un mensaje más")
+            n += 1
+    return n
+
+
+def _condicion(modo: str, aj: dict, busqueda_id: str, puntaje_min: int) -> tuple[str, list]:
     cond = ["telefono <> ''", "(pospuesto_hasta IS NULL OR pospuesto_hasta <= ?)", "puntaje >= ?"]
     params: list = [hoy(), puntaje_min]
     if modo == "seguimiento":
-        cond += ["estado = 'contactado'", "intentos < 2", "ultimo_contacto <= ?"]
-        params.append(_limite_seguimiento(aj))
-        canal = "seguimiento"
+        cond += ["estado = 'contactado'", "intentos < ?", "ultimo_contacto <= ?"]
+        params += [max_intentos(aj), _limite_seguimiento(aj)]
     elif modo == "respuesta":       # contestaron y falta mandarles el video y la propuesta
         cond = ["telefono <> ''", "estado IN ('respondio', 'interesado')",
                 "NOT EXISTS (SELECT 1 FROM actividad a WHERE a.prospecto_id = prospectos.id "
                 "AND a.tipo = 'respuesta_enviada')"]
         params = []
-        canal = "respuesta"
     else:
         cond.append("estado = 'nuevo'")
-        canal = "whatsapp"
-    if busqueda_id:
+    if busqueda_id and modo != "respuesta":
         cond.append("busqueda_id = ?")
         params.append(busqueda_id)
-    donde = " AND ".join(cond)
+    return " AND ".join(cond), params
+
+
+def _candidatos(c: Con, modo: str, aj: dict, busqueda_id: str, puntaje_min: int, orden: str,
+                m: dict) -> list[dict]:
+    donde, params = _condicion(modo, aj, busqueda_id, puntaje_min)
     bloq = bloqueados(c)
-    orden = "actualizado DESC" if modo == "respuesta" else "puntaje DESC, creado, nombre"
-    filas = c.todos(f"SELECT * FROM prospectos WHERE {donde} ORDER BY {orden} LIMIT ?",
-                    (*params, cuantos + len(bloq)))
-    filas = [f for f in filas if f["telefono"] not in bloq][:cuantos]
-    pendientes = c.valor(f"SELECT COUNT(*) FROM prospectos WHERE {donde}", params) or 0
-    if not aj.get("mi_nombre"):
-        aviso = "Escribe tu nombre en Ajustes para que aparezca en los mensajes."
+    filas = [f for f in c.todos(f"SELECT * FROM prospectos WHERE {donde}", params) if f["telefono"] not in bloq]
+    probabilidad.agrega(filas, m)
+    if modo == "respuesta":
+        filas.sort(key=lambda f: f["actualizado"], reverse=True)
+    elif orden == "puntaje" or m["n"] < probabilidad.MINIMO_CONFIABLE:   # sin datos suficientes, por necesidad
+        filas.sort(key=lambda f: (-f["puntaje"], f["creado"], f["nombre"]))
+    else:                           # primero los que más probablemente contestan; a la par, el que más lo necesita
+        filas.sort(key=lambda f: (-round(f["prob"], 3), -f["puntaje"], f["creado"], f["nombre"]))
+    return filas
+
+
+def fila(c: Con, modo: str = "nuevos", busqueda_id: str = "", puntaje_min: int = 0, cuantos: int = 1,
+         orden: str = "probable") -> dict:
+    """La fila de WhatsApp. En modo "ronda" van primero los seguimientos del día y después los nuevos."""
+    aj = ajustes(c)
+    m = probabilidad.modelo(c)
+    if modo == "ronda":
+        seg = _candidatos(c, "seguimiento", aj, busqueda_id, puntaje_min, orden, m)
+        nuevos = _candidatos(c, "nuevos", aj, busqueda_id, puntaje_min, orden, m)
+        filas = seg + nuevos
+        desglose = {"seguimiento": len(seg), "nuevos": len(nuevos)}
     else:
-        aviso = ""
+        filas = _candidatos(c, modo, aj, busqueda_id, puntaje_min, orden, m)
+        desglose = {}
+    aviso = "" if aj.get("mi_nombre") else "Escribe tu nombre en Ajustes para que aparezca en los mensajes."
     tarjetas = []
-    for f in filas:
-        m = mensajes.arma(c, f, aj, canal)
-        tarjetas.append({**presenta(f), "mensaje": m["texto"], "plantilla": m["plantilla"],
-                         "whatsapp": enlace_whatsapp(f["telefono"], m["texto"])})
-    return {"tarjetas": tarjetas, "pendientes": pendientes, "enviados_hoy": enviados_hoy(c, "whatsapp_enviado"),
-            "limite": int(aj.get("limite_whatsapp") or 30), "aviso": aviso, "tiene_video": bool(aj.get("mi_video"))}
+    for f in filas[:cuantos]:
+        canal = ("respuesta" if modo == "respuesta" else "seguimiento" if f["intentos"] else "whatsapp")
+        msj = mensajes.arma(c, f, aj, canal)
+        tarjetas.append({**presenta(f), "mensaje": msj["texto"], "plantilla": msj["plantilla"], "canal": canal,
+                         "whatsapp": enlace_whatsapp(f["telefono"], msj["texto"])})
+    return {"tarjetas": tarjetas, "pendientes": len(filas), "desglose": desglose,
+            "enviados_hoy": enviados_hoy(c, "whatsapp_enviado"), "limite": int(aj.get("limite_whatsapp") or 30),
+            "aviso": aviso, "tiene_video": bool(aj.get("mi_video")), "max_intentos": max_intentos(aj),
+            "datos_probabilidad": m["n"] >= probabilidad.MINIMO_CONFIABLE}
 
 
-def accion(c: Con, pid: str, que: str) -> dict:
+def accion(c: Con, pid: str, que: str, plantilla: str = "") -> dict:
     p = c.uno("SELECT * FROM prospectos WHERE id = ?", (pid,))
     if not p:
         raise KeyError(pid)
@@ -151,7 +202,8 @@ def accion(c: Con, pid: str, que: str) -> dict:
         nuevo = "contactado" if p["estado"] in ("nuevo", "contactado") else p["estado"]
         c.ejecuta("UPDATE prospectos SET estado = ?, intentos = intentos + 1, ultimo_contacto = ?, "
                   "pospuesto_hasta = NULL, actualizado = ? WHERE id = ?", (nuevo, momento, momento, pid))
-        registra(c, pid, "whatsapp_enviado", "Seguimiento" if p["intentos"] else "Primer mensaje")
+        detalle = f"Seguimiento {p['intentos']}" if p["intentos"] else "Primer mensaje"
+        registra(c, pid, "whatsapp_enviado", f"{detalle} · plantilla {plantilla}" if plantilla else detalle)
     elif que == "no_contesto":
         c.ejecuta("UPDATE prospectos SET estado = 'sin_respuesta', actualizado = ? WHERE id = ?", (momento, pid))
         registra(c, pid, "estado", "Archivado: no contestó")
@@ -226,8 +278,15 @@ def lista(c: Con, estado: str = "", texto: str = "", busqueda_id: str = "", con:
                "contacto": "ultimo_contacto DESC"}
     donde = " AND ".join(cond)
     total = c.valor(f"SELECT COUNT(*) FROM prospectos WHERE {donde}", params)
-    filas = c.todos(f"SELECT * FROM prospectos WHERE {donde} ORDER BY {ordenes.get(orden, ordenes['puntaje'])} "
-                    "LIMIT ? OFFSET ?", (*params, limite, desde))
+    m = probabilidad.modelo(c)
+    if orden == "probable":
+        filas = probabilidad.agrega(c.todos(f"SELECT * FROM prospectos WHERE {donde}", params), m)
+        filas.sort(key=lambda f: (-f["prob"], -f["puntaje"], f["nombre"]))
+        filas = filas[desde:desde + limite]
+    else:
+        filas = probabilidad.agrega(c.todos(f"SELECT * FROM prospectos WHERE {donde} ORDER BY "
+                                            f"{ordenes.get(orden, ordenes['puntaje'])} LIMIT ? OFFSET ?",
+                                            (*params, limite, desde)), m)
     archivados = c.valor(f"SELECT COUNT(*) FROM prospectos WHERE estado IN ({', '.join('?' * len(ARCHIVADOS))})",
                          ARCHIVADOS)
     return {"total": total, "archivados": archivados, "prospectos": [presenta(f) for f in filas]}
@@ -243,7 +302,9 @@ def detalle(c: Con, pid: str) -> dict:
              else "seguimiento" if p["intentos"] else "whatsapp")
     w = mensajes.arma(c, p, aj, canal)
     m = mensajes.arma(c, p, aj, "correo")
-    return {**presenta(p), "actividad": act, "canal_mensaje": canal,
+    e = probabilidad.estima(p, probabilidad.modelo(c))
+    return {**presenta(p), "actividad": act, "canal_mensaje": canal, "plantilla": w["plantilla"],
+            "prob": e["prob"], "nivel_prob": e["nivel"], "motivos_prob": e["motivos"],
             "whatsapp": enlace_whatsapp(p["telefono"], w["texto"]) if p["telefono"] else "",
             "mensaje": w["texto"], "correo_asunto": m["asunto"], "correo_texto": m["texto"],
             "tiene_video": bool(aj.get("mi_video"))}
@@ -258,8 +319,9 @@ def resumen(c: Con) -> dict:
                                                "sin_respuesta"))
     respondieron = sum(por_estado[e] for e in ("respondio", "interesado", "cliente", "no_interesado"))
     aj = ajustes(c)
-    seguimiento = c.valor("SELECT COUNT(*) FROM prospectos WHERE estado = 'contactado' AND intentos < 2 AND "
-                          "ultimo_contacto <= ? AND telefono <> ''", (_limite_seguimiento(aj),)) or 0
+    seguimiento = c.valor("SELECT COUNT(*) FROM prospectos WHERE estado = 'contactado' AND intentos < ? AND "
+                          "ultimo_contacto <= ? AND telefono <> '' AND (pospuesto_hasta IS NULL OR pospuesto_hasta <= ?)",
+                          (max_intentos(aj), _limite_seguimiento(aj), hoy())) or 0
     busquedas = c.todos("SELECT * FROM busquedas ORDER BY creada DESC LIMIT 12")
     return {
         "total": total, "por_estado": por_estado, "contactados": contactados, "respondieron": respondieron,
