@@ -85,13 +85,34 @@ def test_rechaza_descargas_de_otro_lado(tmp_path):
         A.descarga({"exe": "https://otro.com/x.exe", "huella": BASE + "Prospecta.exe.sha256"}, tmp_path / "P.exe")
 
 
-def test_script_de_windows():
-    s = A.script(1234, "Prospecta.exe", 8830)
-    assert 'cd /d "%~dp0"' in s and 'PID eq 1234' in s
-    assert 'move /y "Prospecta-nuevo.exe" "Prospecta.exe"' in s
-    assert "PROSPECTA_PUERTO=8830" in s and s.isascii()
-    # Sin ventana, "timeout" falla al instante: las pausas deben ser con ping
-    assert "timeout" not in s and "ping -n 2 127.0.0.1" in s
-    assert "PID eq" in s and "5678" not in s
-    s2 = A.script(1234, "Prospecta.exe", 8830, padre=5678)
-    assert 'PID eq 5678" /FI "IMAGENAME eq Prospecta.exe"' in s2
+def test_reemplaza_copia_y_abre_la_version_nueva(tmp_path, monkeypatch):
+    viejo, nuevo = tmp_path / "Prospecta.exe", tmp_path / "Prospecta-nuevo.exe"
+    viejo.write_bytes(b"MZ viejo")
+    nuevo.write_bytes(b"MZ nuevo")
+    abiertos = []
+    monkeypatch.setattr(A.subprocess, "Popen", lambda args, **kw: abiertos.append((args, kw["env"])))
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", "C:/temp/_MEI123")
+    assert A.reemplaza(nuevo, viejo, [], 8830) == viejo
+    assert viejo.read_bytes() == b"MZ nuevo"
+    (args, env), = abiertos
+    assert args == [str(viejo)] and env["PROSPECTA_PUERTO"] == "8830" and env["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
+    assert "_PYI_APPLICATION_HOME_DIR" not in env
+    assert "Listo" in (tmp_path / "actualiza-prospecta.log").read_text(encoding="utf-8")
+
+
+def test_si_no_puede_reemplazar_abre_la_nueva(tmp_path, monkeypatch):
+    viejo, nuevo = tmp_path / "Prospecta.exe", tmp_path / "Prospecta-nuevo.exe"
+    nuevo.write_bytes(b"MZ nuevo")
+    abiertos = []
+    monkeypatch.setattr(A.subprocess, "Popen", lambda args, **kw: abiertos.append(args))
+    monkeypatch.setattr(A.shutil, "copyfile", lambda *a: (_ for _ in ()).throw(PermissionError("en uso")))
+    monkeypatch.setattr(A.time, "sleep", lambda s: None)
+    assert A.reemplaza(nuevo, viejo, [], 8830) == nuevo
+    assert abiertos == [[str(nuevo)]]
+    assert "No se pudo reemplazar" in (tmp_path / "actualiza-prospecta.log").read_text(encoding="utf-8")
+
+
+def test_limpia_la_copia_de_descarga(tmp_path):
+    (tmp_path / "Prospecta-nuevo.exe").write_bytes(b"x")
+    A.limpia_sobrantes(tmp_path / "Prospecta.exe")
+    assert not (tmp_path / "Prospecta-nuevo.exe").exists()
