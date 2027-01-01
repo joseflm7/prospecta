@@ -45,9 +45,9 @@ def test_compara_versiones():
 
 def test_detecta_version_nueva(api, github):
     r = api.get("/api/actualizacion").json()
-    assert r["hay"] is True and r["ultima"] == "9.0.0" and r["actual"] == "1.4.0"
+    assert r["hay"] is True and r["ultima"] == "9.0.0" and r["actual"] == "1.5.0"
     assert r["puede_instalar"] is False          # en pruebas no es el .exe de Windows
-    github["f"] = falso_github(version="v1.4.0")
+    github["f"] = falso_github(version="v1.5.0")
     assert api.get("/api/actualizacion?forzar=true").json()["hay"] is False
 
 

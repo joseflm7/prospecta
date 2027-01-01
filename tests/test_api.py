@@ -172,7 +172,14 @@ def test_seguimiento_despues_de_unos_dias(api, falso_google):
     api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "whatsapp_enviado"})
     with bd().tx() as c:
         c.ejecuta("UPDATE prospectos SET ultimo_contacto = '2020-01-01T10:00:00' WHERE id = ?", (t["id"],))
-    # Máximo dos intentos por negocio
+    # Segundo seguimiento (tercer mensaje): usa la plantilla "Último mensaje"
+    s = api.get("/api/fila", params={"modo": "seguimiento"}).json()
+    assert s["pendientes"] == 1 and s["tarjetas"][0]["plantilla"] == "Último mensaje"
+    assert "última vez" in s["tarjetas"][0]["mensaje"]
+    api.post(f"/api/prospectos/{t['id']}/accion", json={"accion": "whatsapp_enviado"})
+    with bd().tx() as c:
+        c.ejecuta("UPDATE prospectos SET ultimo_contacto = '2020-01-01T10:00:00' WHERE id = ?", (t["id"],))
+    # Máximo tres mensajes por negocio (se puede bajar a dos en Ajustes)
     assert api.get("/api/fila", params={"modo": "seguimiento"}).json()["pendientes"] == 0
 
 
@@ -335,7 +342,7 @@ def test_enlace_de_video_valido_y_frase_en_correo(api):
 
 # ------------------------------------------------------------------ archivados (v1.2)
 def _contacta_dos_veces(api, pid):
-    for _ in range(2):
+    for _ in range(3):
         api.post(f"/api/prospectos/{pid}/accion", json={"accion": "whatsapp_enviado"})
         with bd().tx() as c:
             c.ejecuta("UPDATE prospectos SET ultimo_contacto = '2020-01-01T10:00:00' WHERE id = ?", (pid,))
